@@ -202,7 +202,7 @@ def run_once(cfg: Settings, store: Store, notify=None, now_ms: int | None = None
             else:
                 row = live_step(st, cfg, closes, bars[i], broker, hold, note)
             rows.append(row)
-            if notify and row["event"]:
+            if notify and row["event"] and len(todo) <= 3:      # no alert flood when catching up after downtime
                 notify(row, st)
         store.save(st, rows)
     # tracking is observational only: a failure here must never block or alter trading
