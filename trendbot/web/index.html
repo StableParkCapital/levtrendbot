@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BTC trend bot</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--s2:#f47230;--s3:#00b894;--spark:#257de0;--bg:#f9f9f9;--card:#fff;--ink:#191919;--sub:#666;--line:#e7e7e7;--good:#0a7d1c;--bad:#c22f30;--warn:#8a5a00;--accent:#257de0}
+@media (prefers-color-scheme:dark){:root{--s2:#e76624;--s3:#00a888;--spark:#338ced;--bg:#0b0b0b;--card:#191919;--ink:#efefef;--sub:#9c9c9c;--line:#303030;--good:#3fc455;--bad:#eb6263;--warn:#e0a52a;--accent:#338ced}}
+*{box-sizing:border-box}[hidden]{display:none!important}html{scroll-behavior:smooth;scroll-padding-top:52px}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1100px;margin:0 auto;padding:16px}
+h1{font-size:20px;margin:0 0 4px;font-weight:600}h2{font-size:15px;margin:28px 0 8px;font-weight:600}
+h3{font-size:13px;margin:14px 0 6px;font-weight:600;color:var(--sub)}
+.sub{color:var(--sub)}.small{font-size:12px}.row{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 14px;min-width:138px;flex:1}
+.tile b{display:block;font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.tile i{display:block;font-style:normal;font-size:12px;color:var(--sub)}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line);vertical-align:top;font-variant-numeric:tabular-nums}
+th{color:var(--sub);font-weight:500;font-size:12px}tr:last-child td{border-bottom:0}tr.now td{background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.wrap{overflow-x:auto}.tight td,.tight th{white-space:nowrap}.more{margin-top:6px}.pill{display:inline-block;padding:1px 8px;border-radius:10px;border:1px solid var(--line);font-size:12px}
+td.n,th.n{text-align:right;white-space:nowrap}.good{color:var(--good)}.bad{color:var(--bad)}.warn{color:var(--warn)}
+button{font:inherit;padding:8px 12px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;min-height:40px}
+button:disabled{opacity:.5;cursor:not-allowed}button.arm{border-color:var(--bad);color:var(--bad)}button.primary{border-color:var(--accent);color:var(--accent)}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input{font:inherit;padding:8px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);width:84px;min-height:40px}
+#banner{padding:10px 14px;border-radius:8px;border:1px solid var(--line);border-left:4px solid var(--sub);background:var(--card);margin:12px 0}
+#banner.in{border-left-color:var(--good)}#banner.stop{border-left-color:var(--bad)}#banner.hold{border-left-color:var(--warn)}
+#banner p{margin:4px 0 0}
+.log{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px;max-height:300px;overflow:auto;font-size:13px}
+.log div{padding:2px 0;border-bottom:1px solid var(--line)}.log div:last-child{border:0}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.card>h2:first-child{margin:0 0 8px}.card ul{margin:0;padding-left:18px}.card li{margin:3px 0}
+.btns{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.ctl div{display:flex;flex-direction:column;gap:4px}
+.yes{color:var(--good);font-weight:600}.no{color:var(--warn);font-weight:600}
+.chart{position:relative}.chart svg{display:block;width:100%;height:auto;touch-action:pan-y}.chart text{fill:var(--sub);font-size:11px}
+.tip{position:absolute;top:4px;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 8px;font-size:12px;display:none;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--sub);margin-top:6px}
+.sw{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
+nav{position:sticky;top:0;z-index:5;display:flex;gap:14px;font-size:13px;margin:8px -16px;padding:10px 16px;background:var(--bg);border-bottom:1px solid var(--line);overflow-x:auto;white-space:nowrap}
+nav a{color:var(--accent);text-decoration:none}a{color:var(--accent)}
+details{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin-top:12px}
+details summary{cursor:pointer;font-weight:600}details[open] summary{margin-bottom:8px}
+</style>
+</head>
+<body>
+<main>
+<h1>BTC trend bot</h1>
+<div class="sub" id="head">Loading</div>
+<div id="banner" role="status"></div>
+<nav><a href="#nowH">Now</a><a href="#signalH">Signal</a><a href="#perfH">Results</a><a href="#logH">Daily log</a><a href="#expectH">What to expect</a><a href="#controlsH">Controls</a><a href="#golive">Go live</a><a href="#healthH">Health</a><a href="#refH">Reference</a></nav>
+
+<h2 id="nowH" style="margin-top:12px">Now</h2>
+<div class="row" id="tiles"></div>
+
+<h2 id="signalH">Signal</h2>
+<div class="card"><div class="chart" id="chartPrice"></div><div class="legend" id="legPrice"></div>
+<div class="sub small" style="margin-top:6px">BTC daily close against its three averages over the last year. The bot holds BTC only while the price is above at least one of them.</div></div>
+<h3>Where the price stands against each average</h3>
+<div class="wrap"><table id="signal" class="tight"></table></div>
+<h3>What it would hold at each signal level today</h3>
+<div class="wrap"><table id="plan" class="tight"></table></div>
+<div class="sub small" id="signalNote" style="margin-top:6px"></div>
+
+<h2 id="perfH">Results</h2>
+<div class="row" id="perfTiles"></div>
+<div class="card"><div class="chart" id="chartBot"></div><div class="legend" id="legBot"></div><div class="sub small" id="chartBotNote" style="margin-top:6px"></div></div>
+<h3>Trades</h3><div class="wrap"><table id="trades" class="tight"></table></div><div class="more"><button id="moreTrades" hidden></button></div>
+<h3>Trade timing</h3><div class="sub small" style="margin-bottom:6px">Where the price went after each trade. Positive means the trade was well timed.</div><div class="wrap"><table id="markouts" class="tight"></table></div><div class="more"><button id="moreMk" hidden></button></div>
+
+<h2 id="logH">Daily log</h2>
+<div class="sub small" style="margin-bottom:6px">One row per daily check, newest first. A new row each day is the simplest proof the bot is alive.</div>
+<div class="wrap"><table id="daily" class="tight"></table></div>
+<div style="margin-top:8px"><a href="/api/history.csv" id="csv">Download the full history (CSV)</a></div>
+
+<h2 id="expectH">What to expect</h2>
+<div class="card"><div class="chart" id="chartRef"></div><div class="legend" id="legRef"></div>
+<div class="row" id="refTiles" style="margin-bottom:0"></div>
+<div class="sub small" id="chartRefNote" style="margin-top:6px"></div></div>
+
+<h2 id="controlsH">Controls</h2>
+<div class="card">
+<div class="ctl">
+  <div><button id="pause">Pause new trades</button><span class="sub small">Holds the current position and places no new trades. The kill switch still works.</span></div>
+  <div><button id="flat">Go flat now</button><span class="sub small">Sells everything and pauses. Use it to step aside by hand.</span></div>
+  <div><button id="run">Run daily check now</button><span class="sub small">Safe to press any time. It only acts once per daily bar.</span></div>
+  <div id="resetBox" hidden><button id="reset">Reset kill switch</button><span class="sub small">Clears the stop and measures losses from today's balance.</span></div>
+</div>
+<div class="sub small" id="ctlNote" style="margin-top:8px"></div>
+<h3 id="riskH">Risk dial</h3>
+<div id="riskNow"></div>
+<div class="btns" style="margin-top:8px"><label for="riskIn">New risk target (%)</label><input id="riskIn" type="number" min="0" max="90" step="1" inputmode="numeric"><button id="riskSet">Set</button><button id="riskClear">Use server default</button></div>
+<div class="sub small" style="margin-top:6px">Takes effect at the next daily check. Doubling it roughly doubles both gains and losses. The leverage cap and kill switch level are server settings.</div>
+</div>
+
+<h2 id="golive">Go-live checklist</h2>
+<div class="card"><div id="check"></div><div class="sub small" style="margin-top:6px">Real orders need every row. The last four are settings on the server, changed in Railway, never from this page.</div></div>
+
+<h2 id="healthH">Health</h2>
+<div class="row" id="healthTiles"></div>
+<div class="grid2">
+<div class="card"><h2>Rules vs bot</h2><div id="shadow"></div><div class="sub small" style="margin-top:6px">Each day the written rules are replayed over the bot's whole run and compared with what it actually did.</div></div>
+<div class="card"><h2>Phone alerts</h2><div id="alertHead"></div><div style="margin-top:8px"><button id="testAlert">Send a test message</button> <span class="sub small" id="testNote"></span></div></div>
+</div>
+<div class="card" style="margin-top:12px"><h2>Self-test</h2><div class="btns"><button id="selftest" class="primary">Run self-test</button><span class="sub small">Checks live data, replays a year of the rules and simulates a buy and a sell. Changes nothing.</span></div><div id="testOut" style="margin-top:8px"></div></div>
+<h3>Activity</h3><div class="log" id="log"></div>
+
+<h2 id="refH">Reference</h2>
+<details><summary>How the strategy works</summary><ul>
+<li>Once a day, after the daily bar closes, it reads the BTC price.</li>
+<li>It counts how many of the 50, 100 and 200 day averages the price is above. That count, out of three, is the signal.</li>
+<li>It sizes the position from the risk dial and BTC's recent volatility: calmer market, larger position.</li>
+<li>It only trades when the target moves meaningfully, and it never goes short.</li>
+<li>If the balance falls past the kill switch level, it sells everything and stops.</li>
+</ul></details>
+<details><summary>Settings</summary><div class="wrap"><table id="cfg"></table></div></details>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const usd=(v,d=2)=>(v<0?'-':'')+'$'+Math.abs(v||0).toLocaleString(undefined,{minimumFractionDigits:d,maximumFractionDigits:d});
+const sgn=v=>(v>0?'+':'')+usd(v);
+const col=(v,txt)=>'<span class="'+(v>0?'good':v<0?'bad':'')+'">'+txt+'</span>';
+const pct=(v,d=0)=>v==null?'-':(v*100).toFixed(d)+'%';
+const spct=(v,d=1)=>v==null?'-':col(v,(v>0?'+':'')+(v*100).toFixed(d)+'%');
+const day=ms=>new Date(ms).toLocaleDateString([], {month:'short',day:'numeric',year:'2-digit'});
+const tm=s=>s?new Date(s*1000).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'-';
+const ago=s=>{if(!s)return'never';const m=Math.max(0,Math.round((Date.now()/1000-s)/60));return m<1?'just now':m<60?m+' min ago':Math.round(m/60)+' h ago'};
+const until=s=>{const m=Math.max(0,Math.round((s-Date.now()/1000)/60));return m<60?m+' min':Math.floor(m/60)+' h '+(m%60)+' min'};
+const DAY=86400000;
+let O=null,allTrades=false,allMk=false;const SHOW=8;
+
+function table(id,head,rows,empty,cls){
+  $(id).innerHTML='<tr>'+head.map(h=>'<th'+(h[1]?' class="n"':'')+'>'+esc(h[0])+'</th>').join('')+'</tr>'+
+    (rows.length?rows.map((r,k)=>'<tr'+(cls&&cls(k)?' class="'+cls(k)+'"':'')+'>'+r.map((c,i)=>'<td'+(head[i][1]?' class="n"':'')+'>'+c+'</td>').join('')+'</tr>').join(''):
+    '<tr><td colspan="'+head.length+'" class="sub">'+esc(empty)+'</td></tr>');
+}
+const tiles=(id,list)=>$(id).innerHTML=list.map(t=>'<div class="tile"><span class="sub small">'+t[0]+'</span><b>'+t[1]+'</b>'+(t[2]?'<i>'+t[2]+'</i>':'')+'</div>').join('');
+
+// Line chart: series = [{label,color,pts:[[x,y],...],width}], shared x. Touch or hover shows the values on that day.
+function chart(id,legId,series,label,fmt){
+  const el=$(id);series=series.filter(s=>s.pts.length>1);
+  if(!series.length){el.innerHTML='';if(legId)$(legId).innerHTML='';return false}
+  const W=Math.max(300,el.clientWidth||700),H=230,L=54,R=10,T=10,B=24;
+  const all=series.flatMap(s=>s.pts),xs=all.map(p=>p[0]),ys=all.map(p=>p[1]);
+  let x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+  if(y1-y0<1e-9){y0-=1;y1+=1}const pad=(y1-y0)*.08;y0-=pad;y1+=pad;
+  const X=x=>L+(x-x0)/(x1-x0||1)*(W-L-R),Y=y=>T+(1-(y-y0)/(y1-y0))*(H-T-B);
+  let g='';for(let i=0;i<=3;i++){const v=y0+(y1-y0)*i/3,y=Y(v);g+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y+'" y2="'+y+'" stroke="var(--line)"/><text x="'+(L-6)+'" y="'+(y+4)+'" text-anchor="end">'+esc(fmt(v,true))+'</text>'}
+  const paths=series.map(s=>'<path d="'+s.pts.map((p,i)=>(i?'L':'M')+X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)).join(' ')+'" fill="none" stroke="'+s.color+'" stroke-width="'+(s.width||1.5)+'" stroke-linejoin="round"/>').join('');
+  el.innerHTML='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(label)+'">'+g+paths+
+    '<line class="cur" y1="'+T+'" y2="'+(H-B)+'" stroke="var(--sub)" stroke-dasharray="3 3" visibility="hidden"/>'+
+    '<text x="'+L+'" y="'+(H-6)+'">'+esc(day(x0))+'</text><text x="'+(W-R)+'" y="'+(H-6)+'" text-anchor="end">'+esc(day(x1))+'</text></svg><div class="tip"></div>';
+  if(legId)$(legId).innerHTML=series.map(s=>'<span><i class="sw" style="background:'+s.color+'"></i>'+esc(s.label)+'</span>').join('');
+  const svg=el.querySelector('svg'),cur=el.querySelector('.cur'),tip=el.querySelector('.tip'),base=series[0].pts;
+  const move=ev=>{const r=svg.getBoundingClientRect(),px=(ev.clientX-r.left)/r.width*W,xv=x0+(px-L)/(W-L-R)*(x1-x0);
+    let k=0,best=1e99;base.forEach((p,i)=>{const d=Math.abs(p[0]-xv);if(d<best){best=d;k=i}});
+    const x=base[k][0];cur.setAttribute('x1',X(x));cur.setAttribute('x2',X(x));cur.setAttribute('visibility','visible');
+    tip.innerHTML='<b>'+esc(day(x))+'</b><br>'+series.map(s=>{const p=s.pts.find(q=>q[0]===x);return p?'<span style="color:'+s.color+'">●</span> '+esc(s.label)+': '+esc(fmt(p[1])):''}).filter(Boolean).join('<br>');
+    tip.style.display='block';const left=X(x)/W*r.width;tip.style.left=(left>r.width/2?left-tip.offsetWidth-8:left+8)+'px'};
+  svg.addEventListener('pointermove',move);svg.addEventListener('pointerdown',move);
+  svg.addEventListener('pointerleave',()=>{tip.style.display='none';cur.setAttribute('visibility','hidden')});
+  return true;
+}
+
+function render(o){
+  O=o;const s=o.state,cf=o.settings,c=o.controls,sig=o.signal,real=o.money==='live',pf=o.performance,rp=o.reference_performance;
+  $('head').innerHTML=(real?'<b class="bad">Real money</b>':'Paper trading')+' · next daily check in '+esc(until(o.next_check))+' ('+esc(tm(o.next_check))+')';
+
+  // One sentence on what it is doing, one on what would change that.
+  let cls='',b='',why='';
+  if(sig){
+    if(sig.next_up)why='It buys more when BTC closes above '+usd(sig.next_up.average,0)+' (the '+sig.next_up.days+' day average), '+pct(sig.next_up.distance,1)+' above today.';
+    if(sig.next_down)why+=(why?' ':'')+'It sells some when BTC closes below '+usd(sig.next_down.average,0)+' (the '+sig.next_down.days+' day average), '+pct(-sig.next_down.distance,1)+' below today.';
+  }
+  if(s.halted){cls='stop';b='<b class="bad">Stopped by the kill switch</b> ('+esc(s.halt_reason)+').';why='The bot is flat and will not trade until the kill switch is reset under Controls.'}
+  else if(c.paused){cls='hold';b='<b class="warn">Paused.</b> Holding '+pct(s.weight)+' of the account in BTC.';why='No new trades until you resume under Controls.'}
+  else if(o.health.last_error){cls='stop';b='<b class="bad">The last check had an error.</b>';why=esc(o.health.last_error)}
+  else if(!sig){b='Waiting for the first daily check to load prices.'}
+  else if(sig.signal===0){b='<b>In cash.</b> BTC is below all three averages, so the bot holds no BTC. That is the strategy working as designed.'}
+  else{cls='in';b='<b class="good">In the market.</b> BTC is above '+Math.round(sig.signal*3)+' of 3 averages. Holding '+pct(s.weight,1)+' of the account in BTC.'}
+  $('banner').className=cls;$('banner').innerHTML=b+(why?'<p class="sub">'+why+'</p>':'');
+
+  tiles('tiles',[['Balance',usd(s.equity),real?'real money':'paper money'],['Profit',col(o.pnl,sgn(o.pnl)),'since start'],
+    ['Position',pct(s.weight,1),usd(s.weight*s.equity)+' in BTC'],['BTC price',sig?usd(sig.price,0):'-',sig?'daily close':''],
+    ['Signal',sig&&sig.signal!=null?Math.round(sig.signal*3)+' of 3':'-','averages below price'],['From peak',spct(o.drawdown),'stops at -'+pct(cf.max_drawdown_halt)]]);
+
+  // Signal
+  const P=o.prices||[];
+  chart('chartPrice','legPrice',[{label:'BTC',color:'var(--ink)',width:2,pts:P.map(r=>[r.ts+DAY,r.close])},
+    {label:'50 day',color:'var(--s2)',pts:P.map(r=>[r.ts+DAY,r.ma50])},{label:'100 day',color:'var(--spark)',pts:P.map(r=>[r.ts+DAY,r.ma100])},
+    {label:'200 day',color:'var(--s3)',pts:P.map(r=>[r.ts+DAY,r.ma200])}],'BTC price and its averages',(v,ax)=>ax?'$'+(v/1000).toFixed(0)+'k':usd(v,0));
+  if(sig){
+    table('signal',[['Average'],['Level',1],['Price is',1],['Gap',1]],sig.averages.map(a=>[a.days+' day',usd(a.average,0),
+      '<span class="'+(a.above?'yes':'no')+'">'+(a.above?'Above':'Below')+'</span>',(a.above?'':'needs +')+pct(Math.abs(a.distance),1)+(a.above?' cushion':'')]),'');
+    const nowN=Math.round((sig.signal||0)*3);
+    table('plan',[['Averages below price'],['Position',1],['In BTC',1]],(o.plan||[]).map(p=>[p.averages_above+' of 3'+(p.averages_above===nowN?' <span class="pill">today</span>':''),
+      pct(p.position,1),usd(p.dollars)]),'Appears once prices load',k=>o.plan[k].averages_above===nowN?'now':'');
+    $('signalNote').textContent='From the daily bar that closed '+day(sig.bar_ts+DAY)+'. Position = signal × risk dial ('+pct(cf.risk_target)+') ÷ BTC volatility ('+pct(sig.volatility)+' a year), capped at '+cf.max_leverage+'x. The averages move a little every day, so the trigger levels drift.';
+  }else{table('signal',[['Average']],[],'No prices loaded yet');table('plan',[['Averages below price']],[],'No prices loaded yet')}
+
+  // Results
+  tiles('perfTiles',pf?[['Days running',String(pf.days),'since '+day(pf.start_ts+DAY)],['Return',spct(pf.return,2),'holding BTC: '+(pf.btc_return>0?'+':'')+pct(pf.btc_return,1)],
+    ['Worst drop',spct(pf.max_drawdown,1),'holding BTC: '+pct(pf.btc_max_drawdown,1)],['Time in market',pct(pf.time_in_market),'average position '+pct(pf.avg_position,1)],
+    ['Trades',String(s.trades),'fees paid '+usd(s.fees_paid)]]:[['Days running','0','starts at the first daily check']]);
+  const H=o.history.filter(r=>r.event!=='FLATTEN');
+  $('chartBotNote').textContent=chart('chartBot','legBot',[{label:'Bot balance',color:'var(--spark)',width:2,pts:H.map(r=>[r.ts+DAY,r.equity])},
+    {label:'Same money held in BTC',color:'var(--sub)',pts:H.map(r=>[r.ts+DAY,r.btc_held])}],'Bot balance against holding BTC',(v,ax)=>ax?'$'+v.toFixed(0):usd(v))?
+    'Touch the chart to read any day.':'The curve appears once the bot has run for two days. Balance now: '+usd(s.equity)+'.';
+  const tr=o.history.filter(r=>r.event).reverse();
+  table('trades',[['Date'],['Action'],['BTC price',1],['Position after',1],['Balance',1],['Note']],(allTrades?tr:tr.slice(0,SHOW)).map(r=>[esc(day(r.ts+DAY)),
+    '<span class="pill">'+esc(r.event)+'</span>',usd(r.close,0),pct(r.weight,1),usd(r.equity),esc(r.note||'')]),
+    'No trades yet. The first one comes when BTC closes above one of its averages.');
+  $('moreTrades').hidden=tr.length<=SHOW;$('moreTrades').textContent=allTrades?'Show latest '+SHOW:'Show all '+tr.length+' trades';
+  const mk=Object.values(o.tracking.markouts||{}).sort((a,b)=>b.ts-a.ts),ms=o.tracking.markout_summary||{};
+  table('markouts',[['Date'],['Side'],['Price',1],['1 hour',1],['1 day',1],['3 days',1],['7 days',1],['Slippage',1]],
+    (mk.length>1?[['<b>Average of '+mk.length+'</b>','','',spct(ms['1h'],2),spct(ms['1d'],2),spct(ms['3d'],2),spct(ms['7d'],2),pct(ms.avg_slippage,3)]]:[])
+    .concat((allMk?mk:mk.slice(0,SHOW)).map(m=>[esc(day(m.ts+DAY)),esc(m.side),usd(m.price,0),spct(m['1h'],2),spct(m['1d'],2),spct(m['3d'],2),spct(m['7d'],2),pct(m.slippage,3)])),
+    'Fills in after the first trade.');
+  $('moreMk').hidden=mk.length<=SHOW;$('moreMk').textContent=allMk?'Show latest '+SHOW:'Show all '+mk.length;
+
+  // Daily log
+  table('daily',[['Date'],['BTC close',1],['Signal',1],['Target',1],['Position',1],['Balance',1],['']],H.slice(-14).reverse().map(r=>[esc(day(r.ts+DAY)),usd(r.close,0),
+    r.signal==null?'-':Math.round(r.signal*3)+' of 3',pct(r.target,1),pct(r.weight,1),usd(r.equity),r.event?'<span class="pill">'+esc(r.event)+'</span>':esc(r.note||'')]),
+    'The first row appears after the first daily check.');
+  $('csv').hidden=!o.history.length;
+
+  // What to expect
+  const RF=o.reference||[];
+  if(chart('chartRef','legRef',[{label:'These rules',color:'var(--s3)',width:2,pts:RF.map(r=>[r.ts+DAY,r.equity])},
+      {label:'Same money held in BTC',color:'var(--sub)',pts:RF.map(r=>[r.ts+DAY,r.btc_held])}],'Rules replayed over the last year',(v,ax)=>ax?'$'+v.toFixed(0):usd(v))&&rp){
+    tiles('refTiles',[['Rules, last year',spct(rp.return,1),'worst drop '+pct(rp.max_drawdown,1)],['Holding BTC',spct(rp.btc_return,1),'worst drop '+pct(rp.btc_max_drawdown,1)],
+      ['Time in market',pct(rp.time_in_market),'average position '+pct(rp.avg_position,1)]]);
+    $('chartRefNote').textContent='A replay of today\'s rules and risk dial over the last '+rp.days+' days from '+usd(cf.start_equity)+', before funding costs. Long flat stretches are normal: the bot only earns while BTC is trending up. Past prices are not a forecast.';
+  }else{$('refTiles').innerHTML='';$('chartRefNote').textContent='Appears after the first daily check.'}
+
+  // Controls
+  const en=o.controls_enabled;
+  $('pause').textContent=c.paused?'Resume trading':'Pause new trades';$('pause').className=c.paused?'primary':'';
+  for(const id of ['pause','flat','reset','riskSet','riskClear','testAlert'])$(id).disabled=!en;
+  $('flat').disabled=!en||s.weight<=0&&c.paused;
+  $('resetBox').hidden=!s.halted;
+  if(!en)$('ctlNote').innerHTML='<span class="warn">Controls are off.</span> Set DASHBOARD_PASSWORD on the server to turn them on. Run daily check still works.';
+  else if(!$('ctlNote').dataset.msg)$('ctlNote').textContent='';
+  $('riskNow').innerHTML='Now: <b>'+pct(cf.risk_target)+'</b> '+(c.risk_target==null?'<span class="sub">(server default)</span>':
+    '<span class="warn">(set here; server default is '+pct(o.base_risk_target)+')</span>')+' · ceiling '+pct(cf.hard_max_risk_target)+' · leverage cap '+cf.max_leverage+'x';
+
+  $('check').innerHTML='<table>'+o.checklist.map(k=>'<tr><td>'+esc(k.item)+(k.detail?' <span class="sub small">'+esc(k.detail)+'</span>':'')+
+    '</td><td class="n"><span class="'+(k.ok?'yes':'no')+'">'+(k.ok?'Yes':'Not yet')+'</span></td></tr>').join('')+'</table>';
+
+  // Health
+  const fresh=sig?sig.hours_since_close:null,err=o.health.last_error;
+  tiles('healthTiles',[['Last check',esc(ago(o.health.last_run)),err?'<span class="bad">error</span>':'no errors'],
+    ['Price data',fresh==null?'-':fresh.toFixed(0)+' h old',fresh!=null&&fresh<36?'fresh (limit 36 h)':'<span class="bad">stale</span>'],
+    ['Running since',esc(tm(o.health.started)),'this deployment'],['Phone alerts',o.alerts_on?'<span class="good">On</span>':'<span class="warn">Off</span>','']]);
+  const sh=o.tracking.shadow||{};
+  $('shadow').innerHTML=sh.bars_compared==null?'<span class="sub">'+esc(sh.note||'Runs after the first daily check.')+'</span>':
+    '<span class="'+(sh.ok?'yes':'no')+'">'+(sh.ok?'Matches the rules':'Does not match')+'</span> over '+sh.bars_compared+' day(s). Largest position gap '+
+    pct(sh.max_position_gap,2)+', largest balance gap '+pct(sh.max_equity_gap,3)+'.'+(sh.manual_since?' <span class="sub">Comparison stops at '+
+    esc(day(sh.manual_since+DAY))+', when a manual control was first used.</span>':'');
+  $('alertHead').innerHTML=o.alerts_on?'<b class="good">On.</b> <span class="sub">You get a message on every trade and if the kill switch trips.</span>':
+    '<b class="warn">Off.</b> <span class="sub">Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID on the server to turn them on.</span>';
+  if(!o.alerts_on)$('testAlert').disabled=true;
+  $('log').innerHTML=o.activity.length?o.activity.map(a=>'<div><span class="sub">'+esc(tm(a.t))+'</span> '+esc(a.msg)+'</div>').join(''):'<div class="sub">Nothing yet</div>';
+
+  table('cfg',[['Setting'],['Value',1]],[['Money',real?'<b class="bad">real</b>':'paper'],['Instrument',esc(cf.instrument)],['Order module',esc(cf.broker)],
+    ['Risk dial',pct(cf.risk_target)],['Leverage cap',cf.max_leverage+'x'],['Kill switch level',pct(cf.max_drawdown_halt)+' below peak'],
+    ['Fee per trade',pct(cf.fee_rate,3)],['Minimum change before trading',pct(cf.rebalance_band)+' of account'],
+    ['Starting balance',usd(cf.start_equity)],['Price source',esc(cf.symbol)+' (Deribit)']],'');
+}
+
+async function load(){
+  try{const r=await fetch('/api/overview',{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);render(await r.json())}
+  catch(e){$('banner').className='stop';$('banner').innerHTML='<b class="bad">Cannot reach the bot:</b> '+esc(e.message)}
+}
+async function post(path,body){
+  const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});
+  let j={};try{j=await r.json()}catch(e){}
+  if(!r.ok)throw new Error(j.detail||('HTTP '+r.status));
+  return j;
+}
+function say(t){const n=$('ctlNote');n.textContent=t;n.dataset.msg='1';setTimeout(()=>{delete n.dataset.msg},8000)}
+function act(btn,fn,confirmText,done){
+  btn.addEventListener('click',async()=>{
+    if(confirmText&&!btn.classList.contains('arm')){const old=btn.textContent;btn.classList.add('arm');btn.textContent=confirmText;
+      setTimeout(()=>{if(btn.classList.contains('arm')){btn.classList.remove('arm');btn.textContent=old}},4000);return}
+    btn.classList.remove('arm');btn.disabled=true;
+    try{const j=await fn();say(done?done(j):'Done.')}catch(e){say('Failed: '+e.message)}
+    btn.disabled=false;await load();
+  });
+}
+act($('pause'),()=>post('/api/control/'+(O.controls.paused?'resume':'pause')),null,j=>j.paused?'Paused.':'Resumed.');
+act($('flat'),()=>post('/api/control/flatten'),'Tap again to sell everything',j=>j.flattened?'Sold everything and paused.':'Already flat. Paused.');
+act($('reset'),()=>post('/api/control/reset_halt'),'Tap again to reset',()=>'Kill switch reset.');
+act($('run'),()=>post('/api/run'),null,j=>j.processed?'Processed '+j.processed+' new daily bar(s).':'Checked. No new daily bar yet.');
+act($('riskSet'),()=>{const v=parseFloat($('riskIn').value);if(!(v>=0))throw new Error('enter a number');return post('/api/control/risk',{risk_target:v/100})},'Tap again to confirm',()=>'Risk dial updated.');
+act($('riskClear'),()=>post('/api/control/risk',{risk_target:null}),null,()=>'Back to the server default.');
+$('testAlert').addEventListener('click',async()=>{$('testNote').textContent='Sending';
+  try{const j=await post('/api/test_alert');$('testNote').textContent=j.sent?'Sent. Check your phone.':'Not delivered. Check the Telegram settings.'}catch(e){$('testNote').textContent='Failed: '+e.message}});
+$('selftest').addEventListener('click',async()=>{const b=$('selftest');b.disabled=true;$('testOut').innerHTML='<span class="sub">Running, about 10 seconds</span>';
+  try{const r=await fetch('/api/selftest',{cache:'no-store'});const j=await r.json();
+    $('testOut').innerHTML='<table>'+j.checks.map(k=>'<tr><td>'+esc(k.check)+'<div class="sub small">'+esc(typeof k.detail==='string'?k.detail:
+      Object.entries(k.detail).map(e=>e[0].replace(/_/g,' ')+': '+e[1]).join(' · '))+'</div></td><td class="n"><span class="'+(k.ok?'yes':'no')+'">'+
+      (k.ok?'Pass':'Fail')+'</span></td></tr>').join('')+'</table>'}
+  catch(e){$('testOut').innerHTML='<span class="bad">Failed: '+esc(e.message)+'</span>'}
+  b.disabled=false});
+$('moreTrades').addEventListener('click',()=>{allTrades=!allTrades;render(O)});$('moreMk').addEventListener('click',()=>{allMk=!allMk;render(O)});
+let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>O&&render(O),200)});
+load();setInterval(load,60000);
+</script>
+</body>
+</html>
