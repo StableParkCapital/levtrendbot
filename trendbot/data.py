@@ -55,3 +55,9 @@ def hourly_close(symbol: str, at_ms: int) -> float | None:
              start_timestamp=at_ms - 3 * 3_600_000, end_timestamp=at_ms, resolution="60")
     done = [cl for t, cl in zip(c["ticks"], c["close"]) if t + 3_600_000 <= at_ms]
     return done[-1] if done else None
+
+
+def last_price(symbol: str) -> float:
+    """Current mark price, for the intraday guard. The mark is steadier than the last trade during a spike."""
+    t = _get("ticker", instrument_name=symbol)
+    return float(t.get("mark_price") or t["last_price"])

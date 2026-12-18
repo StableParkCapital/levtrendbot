@@ -26,6 +26,8 @@ class State:
     fees_paid: float = 0.0
     funding_paid: float = 0.0
     trades: int = 0
+    day_equity: float = 0.0        # balance right after the last daily check; the guard measures losses from here
+    guard_bar: int = 0             # daily bar on which the guard last acted (it acts at most once per day)
     last: dict = field(default_factory=dict)
 
 
@@ -68,7 +70,7 @@ def step(st: State, cfg: Settings, closes: list[float], bar: dict, funding: floa
             st.weight = target
             st.trades += 1
             event = event or ("BUY" if traded > 0 else "SELL")
-    st.last_bar_ts, st.last_close = bar["ts"], close
+    st.last_bar_ts, st.last_close, st.day_equity = bar["ts"], close, st.equity
     row = {"ts": bar["ts"], "close": close, "signal": info["signal"], "vol": info["vol"],
            "target": target, "weight": round(st.weight, 6), "traded": round(traded, 6),
            "equity": round(st.equity, 6), "event": event, "fill_price": close if traded else None, "slippage": 0.0,
@@ -103,11 +105,36 @@ def live_step(st: State, cfg: Settings, closes: list[float], bar: dict, broker: 
             fill_price = fill.price
             slippage = (fill.price / close - 1) * (1 if fill.delta_usd > 0 else -1)   # positive = cost
             event = event or ("BUY" if fill.delta_usd > 0 else "SELL")
-    st.last_bar_ts, st.last_close = bar["ts"], close
+    st.last_bar_ts, st.last_close, st.day_equity = bar["ts"], close, st.equity
     row = {"ts": bar["ts"], "close": close, "signal": info["signal"], "vol": info["vol"],
            "target": target, "weight": round(st.weight, 6), "traded": round(traded, 6),
            "equity": round(st.equity, 6), "event": event, "fill_price": fill_price, "slippage": round(slippage, 6),
            "note": note}
+    st.last = row
+    return row
+
+
+def guard_cut(st: State, cfg: Settings, price: float) -> dict | None:
+    """Intraday guard on the paper account. If the balance is down `guard_loss` since the daily check, cut the
+    position to `guard_keep` of its size at `price`. Acts at most once per daily bar and only ever reduces risk.
+    Pure accounting, so the rules-vs-bot replay can apply the same cut."""
+    if cfg.guard_loss <= 0 or st.weight <= 0 or st.halted or st.guard_bar == st.last_bar_ts or st.last_close <= 0:
+        return None
+    base = st.day_equity or st.equity
+    growth = 1 + st.weight * (price / st.last_close - 1)
+    eq_now = st.equity * growth
+    if growth <= 0 or eq_now / base - 1 > -cfg.guard_loss:
+        return None
+    w_now = st.weight * (price / st.last_close) / growth          # leverage has drifted up as the price fell
+    sold = w_now * (1 - cfg.guard_keep)
+    fee = sold * cfg.fee_rate * eq_now
+    st.equity, st.weight = eq_now - fee, w_now * cfg.guard_keep
+    st.fees_paid += fee
+    st.trades += 1
+    st.last_close, st.guard_bar = price, st.last_bar_ts          # the next daily check marks from this price
+    row = {"ts": st.last_bar_ts, "close": price, "signal": None, "vol": None, "target": round(st.weight, 6),
+           "weight": round(st.weight, 6), "traded": round(-sold, 6), "equity": round(st.equity, 6), "event": "GUARD",
+           "fill_price": price, "slippage": 0.0, "note": "guard"}
     st.last = row
     return row
 
@@ -258,3 +285,33 @@ def reset_halt(cfg: Settings, store: Store) -> dict:
     st.halted, st.halt_reason, st.peak_equity = False, "", st.equity
     store.save(st, [])
     return {"halted": False, "peak_equity": st.peak_equity}
+
+
+def guard_check(cfg: Settings, store: Store, price: float, notify=None) -> dict | None:
+    """Run between daily checks. Uses the dashboard's risk settings, and works while paused."""
+    cfg, _ = controls.effective(cfg)
+    st = store.load()
+    broker = _broker_for(cfg)
+    if broker is None:
+        row = guard_cut(st, cfg, price)
+    else:
+        row = None
+        if cfg.guard_loss > 0 and not st.halted and st.guard_bar != st.last_bar_ts and st.day_equity > 0:
+            acct = broker.account(price)
+            if acct.position_usd > 0 and acct.equity / st.day_equity - 1 <= -cfg.guard_loss:
+                fill = broker.submit_market(-acct.position_usd * (1 - cfg.guard_keep), price)
+                after = broker.account(price)
+                w = after.position_usd / after.equity if after.equity > 0 else 0.0
+                traded = w - (acct.position_usd / acct.equity if acct.equity > 0 else 0.0)
+                st.equity, st.weight, st.guard_bar = after.equity, w, st.last_bar_ts
+                st.fees_paid += fill.fee
+                st.trades += 1
+                row = {"ts": st.last_bar_ts, "close": price, "signal": None, "vol": None, "target": round(w, 6),
+                       "weight": round(w, 6), "traded": round(traded, 6), "equity": round(st.equity, 6), "event": "GUARD",
+                       "fill_price": fill.price, "slippage": round(1 - fill.price / price, 6), "note": "guard"}
+                st.last = row
+    if row:
+        store.save(st, [row])
+        if notify:
+            notify(row, st)
+    return row
