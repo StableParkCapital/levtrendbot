@@ -62,6 +62,7 @@ Tracking is observational. A failure there is reported and never blocks or chang
 - `GET /api/status` settings, state, drawdown, P&L, health (for a SHARPE tile)
 - `GET /api/equity` equity curve and trade events
 - `GET /api/tracking` markouts and shadow check
+- `GET /api/selftest` end-to-end check: live data, one-year replay, simulated buy and sell. Changes no saved state.
 - `POST /api/run` run the daily check now (idempotent)
 
 ## Run locally (Windows PowerShell)
