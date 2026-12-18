@@ -116,6 +116,7 @@ details summary{cursor:pointer;font-weight:600}details[open] summary{margin-bott
 <li>It counts how many of the 50, 100 and 200 day averages the price is above. That count, out of three, is the signal.</li>
 <li>It sizes the position from the risk dial and BTC's recent volatility: calmer market, larger position.</li>
 <li>It only trades when the target moves meaningfully, and it never goes short.</li>
+<li>Between daily checks an intraday guard looks at the balance every 10 minutes. If it is down past the guard level since the last daily check, it cuts the position. It only ever reduces risk.</li>
 <li>If the balance falls past the kill switch level, it sells everything and stops.</li>
 </ul></details>
 <details><summary>Settings</summary><div class="wrap"><table id="cfg"></table></div></details>
@@ -188,7 +189,7 @@ function render(o){
 
   tiles('tiles',[['Balance',usd(s.equity),real?'real money':'paper money'],['Profit',col(o.pnl,sgn(o.pnl)),'since start'],
     ['Position',pct(s.weight,1),usd(s.weight*s.equity)+' in BTC'],['BTC price',sig?usd(sig.price,0):'-',sig?'daily close':''],
-    ['Signal',sig&&sig.signal!=null?Math.round(sig.signal*3)+' of 3':'-','averages below price'],['From peak',spct(o.drawdown),'stops at -'+pct(cf.max_drawdown_halt)]]);
+    ['Signal',sig&&sig.signal!=null?Math.round(sig.signal*3)+' of 3':'-','averages below price'],['From peak',spct(o.drawdown),'stops at -'+pct(cf.max_drawdown_halt)+(cf.guard_loss>0?' · guard -'+pct(cf.guard_loss)+'/day':'')]]);
 
   // Signal
   const P=o.prices||[];
@@ -208,7 +209,7 @@ function render(o){
   tiles('perfTiles',pf?[['Days running',String(pf.days),'since '+day(pf.start_ts+DAY)],['Return',spct(pf.return,2),'holding BTC: '+(pf.btc_return>0?'+':'')+pct(pf.btc_return,1)],
     ['Worst drop',spct(pf.max_drawdown,1),'holding BTC: '+pct(pf.btc_max_drawdown,1)],['Time in market',pct(pf.time_in_market),'average position '+pct(pf.avg_position,1)],
     ['Trades',String(s.trades),'fees paid '+usd(s.fees_paid)]]:[['Days running','0','starts at the first daily check']]);
-  const H=o.history.filter(r=>r.event!=='FLATTEN');
+  const H=o.history.filter(r=>r.event!=='FLATTEN'&&r.event!=='GUARD');
   $('chartBotNote').textContent=chart('chartBot','legBot',[{label:'Bot balance',color:'var(--spark)',width:2,pts:H.map(r=>[r.ts+DAY,r.equity])},
     {label:'Same money held in BTC',color:'var(--sub)',pts:H.map(r=>[r.ts+DAY,r.btc_held])}],'Bot balance against holding BTC',(v,ax)=>ax?'$'+v.toFixed(0):usd(v))?
     'Touch the chart to read any day.':'The curve appears once the bot has run for two days. Balance now: '+usd(s.equity)+'.';
@@ -270,6 +271,7 @@ function render(o){
 
   table('cfg',[['Setting'],['Value',1]],[['Money',real?'<b class="bad">real</b>':'paper'],['Instrument',esc(cf.instrument)],['Order module',esc(cf.broker)],
     ['Risk dial',pct(cf.risk_target)],['Leverage cap',cf.max_leverage+'x'],['Kill switch level',pct(cf.max_drawdown_halt)+' below peak'],
+    ['Intraday guard',cf.guard_loss>0?'down '+pct(cf.guard_loss)+' in a day: '+(cf.guard_keep>0?'cut to '+pct(cf.guard_keep)+' of position':'go flat'):'off'],
     ['Fee per trade',pct(cf.fee_rate,3)],['Minimum change before trading',pct(cf.rebalance_band)+' of account'],
     ['Starting balance',usd(cf.start_equity)],['Price source',esc(cf.symbol)+' (Deribit)']],'');
 }

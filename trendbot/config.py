@@ -28,6 +28,8 @@ class Settings:
     run_token: str = ""              # required for POST /api/run when set
     telegram_token: str = ""
     telegram_chat_id: str = ""
+    guard_loss: float = 0.0          # intraday guard: act if the account is down this much since the daily check (0 = off)
+    guard_keep: float = 0.5          # share of the position the guard keeps (0.5 = cut to half, 0 = go flat)
     live_enabled: bool = False       # second lock for real orders (LIVE_ENABLED=true)
     dashboard_password: str = ""     # protects the dashboard and its controls
 
@@ -68,6 +70,8 @@ class Settings:
             run_token=os.environ.get("RUN_TOKEN", ""),
             telegram_token=os.environ.get("TELEGRAM_BOT_TOKEN", ""),
             telegram_chat_id=os.environ.get("TELEGRAM_CHAT_ID", ""),
+            guard_loss=max(0.0, _f("GUARD_LOSS", 0.12 if instrument == "perp" else 0.0)),
+            guard_keep=max(0.0, min(_f("GUARD_KEEP", 0.5), 1.0)),
             live_enabled=os.environ.get("LIVE_ENABLED", "").lower() == "true",
             dashboard_password=os.environ.get("DASHBOARD_PASSWORD", ""),
         )

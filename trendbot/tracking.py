@@ -43,7 +43,7 @@ def update_markouts(cfg: Settings, history: list[dict], bars: list[dict], now_ms
         traded = float(r["traded"] or 0)
         if traded == 0:
             continue
-        key = str(int(r["ts"])) + (":manual" if r.get("event") == "FLATTEN" else "")
+        key = str(int(r["ts"])) + {"FLATTEN": ":manual", "GUARD": ":guard"}.get(r.get("event"), "")
         exec_ts, px = int(r["ts"]) + data.DAY_MS, float(r.get("fill_price") or r["close"])
         m = t["markouts"].setdefault(key, {"ts": int(r["ts"]), "side": "buy" if traded > 0 else "sell", "price": px,
                                            "size": abs(traded), "slippage": float(r.get("slippage") or 0)})
@@ -79,8 +79,12 @@ def shadow_check(cfg: Settings, history: list[dict], bars: list[dict], funding: 
         return t
     st = State(equity=cfg.start_equity, peak_equity=cfg.start_equity,
                last_bar_ts=bars[first - 1]["ts"], last_close=bars[first - 1]["close"])
-    live, manual_since = {}, None
+    from .engine import guard_cut
+    live, guards, manual_since = {}, {}, None
     for r in history:                       # manual actions (pause, risk change, go flat) end the comparison
+        if r.get("event") == "GUARD":       # the guard is part of the rules: replay the same cut
+            guards[int(r["ts"])] = float(r["fill_price"])
+            continue
         if r.get("note"):
             manual_since = int(r["ts"])
             break
@@ -96,6 +100,8 @@ def shadow_check(cfg: Settings, history: list[dict], bars: list[dict], funding: 
         if dw > max_w:
             max_w, worst = dw, ts
         max_e, n = max(max_e, de), n + 1
+        if ts in guards:
+            guard_cut(st, cfg, guards[ts])
     t["shadow"] = {"bars_compared": n, "max_position_gap": round(max_w, 6), "max_equity_gap": round(max_e, 6),
                    "worst_bar_ts": worst, "ok": max_w <= cfg.rebalance_band * max(1.0, cfg.max_leverage),
                    "manual_since": manual_since}

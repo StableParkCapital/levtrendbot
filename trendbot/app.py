@@ -99,12 +99,29 @@ def _run() -> dict:
             raise
 
 
+def _guard() -> None:
+    """Between daily checks: cut the position if the account has fallen past the guard level."""
+    eff, _ = controls.effective(cfg)
+    if eff.guard_loss <= 0:
+        return
+    with _lock:
+        if store.load().weight <= 0:
+            return
+        row = engine.guard_check(cfg, store, data.last_price(cfg.symbol), notify)
+        if row:
+            log(f"Intraday guard acted: position cut to {row['weight']:.0%} of account at BTC {row['close']:,.0f}")
+
+
 def _loop() -> None:
     while True:
         try:
             _run()
         except Exception:
             pass
+        try:
+            _guard()
+        except Exception as e:                    # a failed guard check is reported, never silent
+            health["last_error"] = "guard: " + repr(e)[:200]
         time.sleep(600)                           # idempotent, so polling every 10 minutes is safe
 
 
@@ -120,7 +137,8 @@ def _settings_view(c: Settings) -> dict:
     return {"mode": c.mode, "instrument": c.instrument, "risk_target": c.risk_target,
             "max_leverage": c.max_leverage, "fee_rate": c.fee_rate, "rebalance_band": c.rebalance_band,
             "max_drawdown_halt": c.max_drawdown_halt, "symbol": c.symbol, "broker": c.broker,
-            "start_equity": c.start_equity, "hard_max_risk_target": HARD_MAX_RISK_TARGET,
+            "start_equity": c.start_equity, "guard_loss": c.guard_loss, "guard_keep": c.guard_keep,
+            "hard_max_risk_target": HARD_MAX_RISK_TARGET,
             "hard_max_leverage": HARD_MAX_LEVERAGE}
 
 
@@ -228,7 +246,7 @@ def overview() -> dict:
     next_close = (int((now - 8 * 3600) // 86400) + 1) * 86400 + 8 * 3600
     shadow = t.get("shadow") or {}
     sig = _signal_view(eff)
-    daily = [r for r in hist if r.get("event") != "FLATTEN"]
+    daily = [r for r in hist if r.get("event") not in ("FLATTEN", "GUARD")]
     ref = _reference(eff)
     c0 = float(hist[0]["close"]) if hist else 0.0
     r0 = ref[0]["close"] if ref else 0.0
