@@ -20,7 +20,7 @@ The backtest and the live engine run the same `step()` function, so paper result
 | `MAX_LEVERAGE` | `1.0` | Hard cap on position size as a multiple of equity. Clamped at 5 in code. |
 | `INSTRUMENT` | `spot` | `spot` (no funding, cap forced to 1x) or `perp` (funding and liquidation modeled). |
 | `FEE_RATE` | `0.0025` spot, `0.0005` perp | Fee per unit of notional traded. |
-| `REBALANCE_BAND` | `0.03` | Minimum change in position before trading. |
+| `REBALANCE_BAND` | `0.08` | Minimum change in position before trading. |
 | `MAX_DRAWDOWN_HALT` | `0.30` | Kill switch. Set it above the backtest drawdown for your risk level, or it will trip. |
 | `START_EQUITY` | `100` | Paper account starting balance. |
 | `DATA_DIR` | `./data` | Where state and history are stored. Mount a volume here. |
