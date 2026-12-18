@@ -7,8 +7,37 @@ HARD_MAX_LEVERAGE = 5.0
 HARD_MAX_RISK_TARGET = 0.90
 
 
+# Strategy settings may also live in settings.env at the repo root, so they are versioned with the code.
+# A Railway variable of the same name always wins. Secrets and the live-trading locks are never read from the file.
+SETTINGS_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "settings.env")
+FILE_KEYS = {"INSTRUMENT", "RISK_TARGET", "MAX_LEVERAGE", "MAX_DRAWDOWN_HALT", "REBALANCE_BAND", "GUARD_LOSS",
+             "GUARD_KEEP", "FEE_RATE", "START_EQUITY", "MAINTENANCE_MARGIN", "SYMBOL"}
+
+
+def file_settings(path: str | None = None) -> dict[str, str]:
+    out: dict[str, str] = {}
+    try:
+        with open(path or SETTINGS_FILE, encoding="utf-8") as f:
+            for line in f:
+                line = line.split("#", 1)[0].strip()
+                if "=" in line:
+                    k, v = (x.strip() for x in line.split("=", 1))
+                    if k in FILE_KEYS and v:
+                        out[k] = v
+    except FileNotFoundError:
+        pass
+    return out
+
+
+def _env(name: str, default=None, _file: dict | None = None):
+    """Railway variable first, then settings.env, then the built-in default."""
+    if name in os.environ and os.environ[name] != "":
+        return os.environ[name]
+    return (file_settings() if _file is None else _file).get(name, default)
+
+
 def _f(name: str, default: float) -> float:
-    return float(os.environ.get(name, default))
+    return float(_env(name, default))
 
 
 @dataclass(frozen=True)
@@ -45,7 +74,7 @@ class Settings:
 
     @staticmethod
     def from_env() -> "Settings":
-        instrument = os.environ.get("INSTRUMENT", "spot").lower()
+        instrument = str(_env("INSTRUMENT", "spot")).lower()
         if instrument not in ("spot", "perp"):
             raise ValueError("INSTRUMENT must be 'spot' or 'perp'")
         mode = os.environ.get("MODE", "paper").lower()
@@ -66,7 +95,7 @@ class Settings:
             mode=mode,
             broker=os.environ.get("BROKER", "paper").lower(),
             data_dir=os.environ.get("DATA_DIR", "./data"),
-            symbol=os.environ.get("SYMBOL", "BTC-PERPETUAL"),
+            symbol=str(_env("SYMBOL", "BTC-PERPETUAL")),
             run_token=os.environ.get("RUN_TOKEN", ""),
             telegram_token=os.environ.get("TELEGRAM_BOT_TOKEN", ""),
             telegram_chat_id=os.environ.get("TELEGRAM_CHAT_ID", ""),

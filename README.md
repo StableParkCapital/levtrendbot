@@ -13,7 +13,11 @@ BTC trend-following bot, paper trading only. One decision per day.
 
 The backtest and the live engine run the same `step()` function, so paper results follow the tested logic exactly.
 
-## Settings (environment variables)
+## Settings
+
+Strategy settings live in `settings.env` at the repo root, so a change is a commit you can see and revert. A Railway variable with the same name overrides the file. Passwords, API keys and the live-trading switches (`MODE`, `LIVE_ENABLED`, `BROKER`) are only ever read from Railway variables.
+
+The table shows the built-in defaults, used when neither the file nor Railway sets a value.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -41,6 +45,7 @@ The backtest and the live engine run the same `step()` function, so paper result
 | spot, 15% risk target | $243 | 1.07 | -15% |
 | perp, 15%, 1x cap | $226 | 0.99 | -14% |
 | perp, 60%, 3x cap | $1,405 | 0.98 | -49% |
+| perp, 75%, 3.75x cap, 8% band (this deployment) | $2,241 | 1.00 | -55% |
 
 Reproduce with `python -m trendbot.backtest` (set the env vars first). Past results, one asset, one period.
 

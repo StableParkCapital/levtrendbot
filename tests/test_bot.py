@@ -96,3 +96,27 @@ def test_perp_liquidation_on_intraday_low():
     lows = closes[:-1] + [closes[-1] * 0.70]         # 30% intraday wick against a 4x long
     st, rows = _walk(cfg, closes, lows)
     assert rows[-1]["event"] == "LIQUIDATED" and st.equity < 1 and st.halted
+
+
+def test_settings_file_is_used_and_env_wins_and_secrets_are_ignored(monkeypatch, tmp_path):
+    from trendbot import config
+    f = tmp_path / "settings.env"
+    f.write_text("INSTRUMENT=perp  # comment\nRISK_TARGET=0.75\nMAX_LEVERAGE=3.75\nMODE=live\nLIVE_ENABLED=true\n"
+                 "BROKER=somewhere\nDASHBOARD_PASSWORD=oops\n")
+    monkeypatch.setattr(config, "SETTINGS_FILE", str(f))
+    for k in ("INSTRUMENT", "RISK_TARGET", "MAX_LEVERAGE", "MODE", "LIVE_ENABLED", "BROKER", "DASHBOARD_PASSWORD", "GUARD_LOSS"):
+        monkeypatch.delenv(k, raising=False)
+    cfg = Settings.from_env()
+    assert (cfg.instrument, cfg.risk_target, cfg.max_leverage) == ("perp", 0.75, 3.75)
+    assert cfg.guard_loss == 0.12                               # perp default follows the file's instrument
+    assert cfg.mode == "paper" and not cfg.live_enabled and cfg.broker == "paper" and cfg.dashboard_password == ""
+    monkeypatch.setenv("RISK_TARGET", "0.30")
+    assert Settings.from_env().risk_target == 0.30              # a Railway variable overrides the file
+
+
+def test_repo_settings_file_matches_the_chosen_setup(monkeypatch):
+    for k in ("INSTRUMENT", "RISK_TARGET", "MAX_LEVERAGE", "MAX_DRAWDOWN_HALT", "MODE", "GUARD_LOSS", "REBALANCE_BAND"):
+        monkeypatch.delenv(k, raising=False)
+    cfg = Settings.from_env()
+    assert (cfg.instrument, cfg.risk_target, cfg.max_leverage, cfg.max_drawdown_halt) == ("perp", 0.75, 3.75, 0.70)
+    assert cfg.rebalance_band == 0.08 and cfg.guard_loss == 0.12 and cfg.mode == "paper" and not cfg.live_ok
