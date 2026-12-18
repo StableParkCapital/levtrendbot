@@ -50,8 +50,10 @@ def test_env_clamps(monkeypatch):
     monkeypatch.setenv("INSTRUMENT", "spot")
     assert Settings.from_env().max_leverage == 1.0   # spot can never be leveraged
     monkeypatch.setenv("MODE", "live")
-    with pytest.raises(ValueError):
-        Settings.from_env()
+    monkeypatch.setenv("LIVE_ENABLED", "true")
+    monkeypatch.setenv("DASHBOARD_PASSWORD", "x")
+    cfg = Settings.from_env()
+    assert cfg.mode == "live" and not cfg.live_ok      # no real venue installed, so it stays paper
 
 
 def _walk(cfg, closes, lows=None, start=250):

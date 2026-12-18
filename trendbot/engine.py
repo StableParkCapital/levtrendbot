@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, asdict
 
 from .config import Settings
 from .strategy import target_weight, MA_WINDOWS
-from . import data, tracking
+from . import controls, data, tracking
 from .brokers import Broker, get_broker
 
 LOOKBACK_BARS = max(MA_WINDOWS) + 60
@@ -29,7 +29,8 @@ class State:
     last: dict = field(default_factory=dict)
 
 
-def step(st: State, cfg: Settings, closes: list[float], bar: dict, funding: float = 0.0) -> dict:
+def step(st: State, cfg: Settings, closes: list[float], bar: dict, funding: float = 0.0,
+         hold: bool = False, note: str = "") -> dict:
     """Advance one completed bar. `closes` ends with this bar's close. Mutates and returns a log row."""
     event = ""
     close, prev = bar["close"], st.last_close
@@ -57,7 +58,7 @@ def step(st: State, cfg: Settings, closes: list[float], bar: dict, funding: floa
     info = target_weight(closes, cfg.risk_target, cfg.max_leverage)
     target = 0.0 if st.halted else info["target"]
     traded = 0.0
-    if target is not None:
+    if target is not None and not (hold and not st.halted):       # paused: hold the position, but a halt still flattens
         band = cfg.rebalance_band * max(1.0, cfg.max_leverage)
         if abs(target - st.weight) > band or (target == 0 and st.weight > 0):
             traded = target - st.weight
@@ -70,12 +71,14 @@ def step(st: State, cfg: Settings, closes: list[float], bar: dict, funding: floa
     st.last_bar_ts, st.last_close = bar["ts"], close
     row = {"ts": bar["ts"], "close": close, "signal": info["signal"], "vol": info["vol"],
            "target": target, "weight": round(st.weight, 6), "traded": round(traded, 6),
-           "equity": round(st.equity, 6), "event": event, "fill_price": close if traded else None, "slippage": 0.0}
+           "equity": round(st.equity, 6), "event": event, "fill_price": close if traded else None, "slippage": 0.0,
+           "note": note}
     st.last = row
     return row
 
 
-def live_step(st: State, cfg: Settings, closes: list[float], bar: dict, broker: Broker) -> dict:
+def live_step(st: State, cfg: Settings, closes: list[float], bar: dict, broker: Broker,
+              hold: bool = False, note: str = "") -> dict:
     """Same decision rule as step(), but the account comes from a broker and trades are real orders to it."""
     event, close = "", bar["close"]
     acct = broker.account(close)
@@ -87,7 +90,7 @@ def live_step(st: State, cfg: Settings, closes: list[float], bar: dict, broker: 
     info = target_weight(closes, cfg.risk_target, cfg.max_leverage)
     target = 0.0 if st.halted else info["target"]
     traded, fill_price, slippage = 0.0, None, 0.0
-    if target is not None:
+    if target is not None and not (hold and not st.halted):
         band = cfg.rebalance_band * max(1.0, cfg.max_leverage)
         if abs(target - st.weight) > band or (target == 0 and st.weight > 0):
             want = min(target, cfg.max_leverage)                     # cap re-checked at the order boundary
@@ -103,7 +106,8 @@ def live_step(st: State, cfg: Settings, closes: list[float], bar: dict, broker: 
     st.last_bar_ts, st.last_close = bar["ts"], close
     row = {"ts": bar["ts"], "close": close, "signal": info["signal"], "vol": info["vol"],
            "target": target, "weight": round(st.weight, 6), "traded": round(traded, 6),
-           "equity": round(st.equity, 6), "event": event, "fill_price": fill_price, "slippage": round(slippage, 6)}
+           "equity": round(st.equity, 6), "event": event, "fill_price": fill_price, "slippage": round(slippage, 6),
+           "note": note}
     st.last = row
     return row
 
@@ -129,9 +133,18 @@ class Store:
             json.dump(asdict(st), f)
         os.replace(tmp, self.state_path)          # atomic: never a half-written state file
         if rows:
+            fields = list(rows[0].keys())
+            old = self.history()
+            if old and list(old[0].keys()) != fields:         # columns changed in an upgrade: rewrite once
+                tmp = self.log_path + ".tmp"
+                with open(tmp, "w", newline="") as f:
+                    w = csv.DictWriter(f, fieldnames=fields, restval="", extrasaction="ignore")
+                    w.writeheader()
+                    w.writerows(old)
+                os.replace(tmp, self.log_path)
             new = not os.path.exists(self.log_path)
             with open(self.log_path, "a", newline="") as f:
-                w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+                w = csv.DictWriter(f, fieldnames=fields)
                 if new:
                     w.writeheader()
                 w.writerows(rows)
@@ -146,9 +159,12 @@ class Store:
 _brokers: dict[str, Broker] = {}
 
 
+last_bars: list[dict] = []          # most recent price window, kept for the dashboard
+
+
 def _broker_for(cfg: Settings) -> Broker | None:
-    if cfg.broker == "paper":
-        return None
+    if cfg.broker == "paper" or (cfg.live_venue and not cfg.live_ok):
+        return None                 # a real venue stays untouched until every live lock is open
     if cfg.broker not in _brokers:
         _brokers[cfg.broker] = get_broker(cfg)
     return _brokers[cfg.broker]
@@ -158,11 +174,15 @@ def run_once(cfg: Settings, store: Store, notify=None, now_ms: int | None = None
     """Process every completed bar not yet seen. Safe to call repeatedly; catches up after downtime."""
     now_ms = now_ms or int(time.time() * 1000)
     st = store.load()
+    cfg, ctl = controls.effective(cfg)
+    hold = bool(ctl.get("paused"))
+    note = ("paused" if hold else "") or (f"risk={cfg.risk_target:g}" if ctl.get("risk_target") is not None else "")
     bars = data.daily_bars(cfg.symbol, now_ms - (LOOKBACK_BARS + 400) * data.DAY_MS, now_ms)
     if not bars:
         raise RuntimeError("no price data returned")
     if now_ms - (bars[-1]["ts"] + data.DAY_MS) > STALE_AFTER_MS:
         raise RuntimeError("price data is stale; refusing to act on it")
+    last_bars[:] = bars
     if st.last_bar_ts == 0:
         # first run: start from the latest completed bar, flat, no back-filled trades
         st.last_bar_ts, st.last_close = bars[-2]["ts"], bars[-2]["close"]
@@ -178,9 +198,9 @@ def run_once(cfg: Settings, store: Store, notify=None, now_ms: int | None = None
         for i in todo:
             closes = [b["close"] for b in bars[max(0, i - LOOKBACK_BARS):i + 1]]
             if broker is None:
-                row = step(st, cfg, closes, bars[i], funding.get(bars[i]["ts"], 0.0))
+                row = step(st, cfg, closes, bars[i], funding.get(bars[i]["ts"], 0.0), hold, note)
             else:
-                row = live_step(st, cfg, closes, bars[i], broker)
+                row = live_step(st, cfg, closes, bars[i], broker, hold, note)
             rows.append(row)
             if notify and row["event"]:
                 notify(row, st)
@@ -200,3 +220,41 @@ def run_once(cfg: Settings, store: Store, notify=None, now_ms: int | None = None
     except Exception as e:
         track_error = repr(e)[:200]
     return {"processed": len(rows), "state": asdict(st), "tracking_error": track_error}
+
+
+def flatten(cfg: Settings, store: Store) -> dict:
+    """Manual 'go flat': close the position at the latest price and pause, so the bot does not re-enter."""
+    st = store.load()
+    broker = _broker_for(cfg)
+    traded, fee, price = 0.0, 0.0, st.last_close
+    if broker is not None:
+        acct = broker.account(price)
+        if abs(acct.position_usd) > 0:
+            fill = broker.submit_market(-acct.position_usd, price)
+            fee, price = fill.fee, fill.price
+            after = broker.account(st.last_close)
+            traded, st.equity, st.weight = -st.weight, after.equity, 0.0
+    elif st.weight > 0:
+        fee = st.weight * cfg.fee_rate * st.equity
+        traded, st.equity, st.weight = -st.weight, st.equity - fee, 0.0
+    rows = []
+    if traded:
+        st.fees_paid += fee
+        st.trades += 1
+        rows = [{"ts": st.last_bar_ts, "close": st.last_close, "signal": None, "vol": None, "target": 0.0, "weight": 0.0,
+                 "traded": round(traded, 6), "equity": round(st.equity, 6), "event": "FLATTEN", "fill_price": price,
+                 "slippage": 0.0, "note": "manual"}]
+        st.last = rows[0]
+    c = controls.load(cfg)
+    c["paused"] = True
+    controls.save(cfg, c)
+    store.save(st, rows)
+    return {"flattened": bool(traded), "paused": True, "equity": st.equity}
+
+
+def reset_halt(cfg: Settings, store: Store) -> dict:
+    """Clear the kill switch and restart drawdown measurement from the current balance."""
+    st = store.load()
+    st.halted, st.halt_reason, st.peak_equity = False, "", st.equity
+    store.save(st, [])
+    return {"halted": False, "peak_equity": st.peak_equity}

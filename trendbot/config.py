@@ -21,13 +21,25 @@ class Settings:
     start_equity: float = 100.0
     max_drawdown_halt: float = 0.30  # go flat and stop if equity falls this far from its peak
     maintenance_margin: float = 0.025
-    mode: str = "paper"              # only "paper" is implemented
+    mode: str = "paper"              # "live" is a request; real orders also need the locks below
     broker: str = "paper"            # "paper" (built-in simulator) or "sim" (dry run of the live path)
     data_dir: str = "./data"
     symbol: str = "BTC-PERPETUAL"    # Deribit instrument used as the price source
     run_token: str = ""              # required for POST /api/run when set
     telegram_token: str = ""
     telegram_chat_id: str = ""
+    live_enabled: bool = False       # second lock for real orders (LIVE_ENABLED=true)
+    dashboard_password: str = ""     # protects the dashboard and its controls
+
+    @property
+    def live_venue(self) -> bool:
+        """True only when a real exchange module is selected. None ships in this repo."""
+        return self.broker not in ("paper", "sim")
+
+    @property
+    def live_ok(self) -> bool:
+        """Real orders need all four: live requested, lock opened, a real venue, and a dashboard password."""
+        return self.mode == "live" and self.live_enabled and self.live_venue and bool(self.dashboard_password)
 
     @staticmethod
     def from_env() -> "Settings":
@@ -35,8 +47,8 @@ class Settings:
         if instrument not in ("spot", "perp"):
             raise ValueError("INSTRUMENT must be 'spot' or 'perp'")
         mode = os.environ.get("MODE", "paper").lower()
-        if mode != "paper":
-            raise ValueError("Only MODE=paper is implemented. Live trading is not wired up.")
+        if mode not in ("paper", "live"):
+            raise ValueError("MODE must be 'paper' or 'live'")
         max_lev = min(_f("MAX_LEVERAGE", 1.0), HARD_MAX_LEVERAGE)
         if instrument == "spot":
             max_lev = min(max_lev, 1.0)
@@ -56,4 +68,6 @@ class Settings:
             run_token=os.environ.get("RUN_TOKEN", ""),
             telegram_token=os.environ.get("TELEGRAM_BOT_TOKEN", ""),
             telegram_chat_id=os.environ.get("TELEGRAM_CHAT_ID", ""),
+            live_enabled=os.environ.get("LIVE_ENABLED", "").lower() == "true",
+            dashboard_password=os.environ.get("DASHBOARD_PASSWORD", ""),
         )

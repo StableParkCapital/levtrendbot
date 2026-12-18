@@ -43,8 +43,9 @@ def update_markouts(cfg: Settings, history: list[dict], bars: list[dict], now_ms
         traded = float(r["traded"] or 0)
         if traded == 0:
             continue
-        key, exec_ts, px = str(int(r["ts"])), int(r["ts"]) + data.DAY_MS, float(r.get("fill_price") or r["close"])
-        m = t["markouts"].setdefault(key, {"side": "buy" if traded > 0 else "sell", "price": px,
+        key = str(int(r["ts"])) + (":manual" if r.get("event") == "FLATTEN" else "")
+        exec_ts, px = int(r["ts"]) + data.DAY_MS, float(r.get("fill_price") or r["close"])
+        m = t["markouts"].setdefault(key, {"ts": int(r["ts"]), "side": "buy" if traded > 0 else "sell", "price": px,
                                            "size": abs(traded), "slippage": float(r.get("slippage") or 0)})
         sign = 1 if traded > 0 else -1
         for name, h in HORIZONS.items():
@@ -78,7 +79,12 @@ def shadow_check(cfg: Settings, history: list[dict], bars: list[dict], funding: 
         return t
     st = State(equity=cfg.start_equity, peak_equity=cfg.start_equity,
                last_bar_ts=bars[first - 1]["ts"], last_close=bars[first - 1]["close"])
-    live = {int(r["ts"]): r for r in history}
+    live, manual_since = {}, None
+    for r in history:                       # manual actions (pause, risk change, go flat) end the comparison
+        if r.get("note"):
+            manual_since = int(r["ts"])
+            break
+        live[int(r["ts"])] = r
     max_w, max_e, n, worst = 0.0, 0.0, 0, None
     for i in range(first, len(bars)):
         ts = bars[i]["ts"]
@@ -91,6 +97,7 @@ def shadow_check(cfg: Settings, history: list[dict], bars: list[dict], funding: 
             max_w, worst = dw, ts
         max_e, n = max(max_e, de), n + 1
     t["shadow"] = {"bars_compared": n, "max_position_gap": round(max_w, 6), "max_equity_gap": round(max_e, 6),
-                   "worst_bar_ts": worst, "ok": max_w <= cfg.rebalance_band * max(1.0, cfg.max_leverage)}
+                   "worst_bar_ts": worst, "ok": max_w <= cfg.rebalance_band * max(1.0, cfg.max_leverage),
+                   "manual_since": manual_since}
     _save(cfg, t)
     return t

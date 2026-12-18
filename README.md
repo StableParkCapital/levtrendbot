@@ -26,7 +26,9 @@ The backtest and the live engine run the same `step()` function, so paper result
 | `DATA_DIR` | `./data` | Where state and history are stored. Mount a volume here. |
 | `RUN_TOKEN` | empty | If set, `POST /api/run` requires header `X-Run-Token`. |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | empty | Optional alerts on trades and halts. |
-| `MODE` | `paper` | Only `paper` exists. Any other value refuses to start. |
+| `MODE` | `paper` | `live` is a request. Real orders also need the locks under Going live. |
+| `LIVE_ENABLED` | empty | Second lock for real orders. |
+| `DASHBOARD_PASSWORD` | empty | Protects the dashboard and turns on its controls. |
 | `BROKER` | `paper` | `paper` or `sim`. Any other name refuses to start. |
 
 ## Backtest reference (May 2019 to Dec 2026, $100 start)
@@ -38,6 +40,30 @@ The backtest and the live engine run the same `step()` function, so paper result
 | perp, 60%, 3x cap | $1,405 | 0.98 | -49% |
 
 Reproduce with `python -m trendbot.backtest` (set the env vars first). Past results, one asset, one period.
+
+## Dashboard
+
+The service's home page is a management dashboard: balance, position, today's signal against each average, a balance curve, a one-year replay of the rules, trades, trade timing, the rules-vs-bot check, a self-test button, and an activity log.
+
+Controls (only active when `DASHBOARD_PASSWORD` is set):
+
+- **Pause / resume.** Pausing holds the current position and places no new trades. The kill switch still works while paused.
+- **Go flat now.** Sells everything and pauses.
+- **Reset kill switch.** Clears a halt and restarts drawdown measurement from the current balance.
+- **Risk dial.** Changes the risk target within the hard ceiling. The leverage cap and kill switch level stay server settings.
+
+With `DASHBOARD_PASSWORD` set, every page and endpoint asks for it (any username). `/healthz` stays open for uptime checks.
+
+## Going live
+
+Real orders need all of these, and the dashboard's go-live checklist shows each one:
+
+1. An exchange module installed and selected with `BROKER`. None ships in this repo.
+2. `MODE=live`
+3. `LIVE_ENABLED=true`
+4. `DASHBOARD_PASSWORD` set
+
+If any is missing the bot keeps paper trading and says so on the dashboard. It never fails into live mode.
 
 ## Order layer
 
@@ -58,7 +84,9 @@ Tracking is observational. A failure there is reported and never blocks or chang
 
 ## Endpoints
 
-- `GET /` small status page
+- `GET /` the dashboard
+- `GET /api/overview` everything the dashboard shows
+- `POST /api/control/{pause,resume,flatten,reset_halt,risk}` controls (password required)
 - `GET /api/status` settings, state, drawdown, P&L, health (for a SHARPE tile)
 - `GET /api/equity` equity curve and trade events
 - `GET /api/tracking` markouts and shadow check
