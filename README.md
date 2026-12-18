@@ -43,7 +43,14 @@ Reproduce with `python -m trendbot.backtest` (set the env vars first). Past resu
 
 ## Dashboard
 
-The service's home page is a management dashboard: balance, position, today's signal against each average, a balance curve, a one-year replay of the rules, trades, trade timing, the rules-vs-bot check, a self-test button, and an activity log.
+The service's home page is a management dashboard, laid out in the order you need it on a phone:
+
+- **Now:** one sentence on what the bot is doing and the price level that would change it, then balance, profit, position and signal.
+- **Signal:** BTC against its three averages (chart and table with the gap to each), and what the bot would hold at each signal level today.
+- **Results:** return and worst drop next to holding BTC, the balance curve, trades, and trade timing.
+- **Daily log:** one row per daily check, plus a CSV download of the full history.
+- **What to expect:** today's rules and risk dial replayed over the last year.
+- **Controls, go-live checklist, health** (data freshness, rules-vs-bot check, alerts, self-test, activity).
 
 Controls (only active when `DASHBOARD_PASSWORD` is set):
 
@@ -89,6 +96,7 @@ Tracking is observational. A failure there is reported and never blocks or chang
 - `POST /api/control/{pause,resume,flatten,reset_halt,risk}` controls (password required)
 - `GET /api/status` settings, state, drawdown, P&L, health (for a SHARPE tile)
 - `GET /api/equity` equity curve and trade events
+- `GET /api/history.csv` the full day-by-day record
 - `GET /api/tracking` markouts and shadow check
 - `GET /api/selftest` end-to-end check: live data, one-year replay, simulated buy and sell. Changes no saved state.
 - `POST /api/run` run the daily check now (idempotent)

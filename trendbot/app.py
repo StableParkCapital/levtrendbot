@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 
 import requests
 from fastapi import Body, FastAPI, Header, HTTPException, Request
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from . import controls, data, engine, tracking
 from .config import Settings, HARD_MAX_LEVERAGE, HARD_MAX_RISK_TARGET
@@ -145,8 +145,61 @@ def _signal_view(eff: Settings) -> dict | None:
     closes = [b["close"] for b in bars]
     info = target_weight(closes[-(LOOKBACK_BARS + 1):], eff.risk_target, eff.max_leverage)
     mas = [{"days": n, "average": sum(closes[-n:]) / n, "above": closes[-1] > sum(closes[-n:]) / n} for n in MA_WINDOWS]
+    for m in mas:
+        m["distance"] = m["average"] / closes[-1] - 1          # how far price must move to reach this average
+    below = sorted((m for m in mas if not m["above"]), key=lambda m: m["average"])
+    above = sorted((m for m in mas if m["above"]), key=lambda m: -m["average"])
     return {"price": closes[-1], "bar_ts": bars[-1]["ts"], "averages": mas, "signal": info["signal"],
-            "volatility": info["vol"], "target": info["target"]}
+            "volatility": info["vol"], "target": info["target"],
+            "next_up": below[0] if below else None, "next_down": above[0] if above else None,
+            "hours_since_close": round((time.time() * 1000 - bars[-1]["ts"] - data.DAY_MS) / 3_600_000, 1)}
+
+
+def _price_series() -> list[dict]:
+    """Last year of daily closes with the three averages, for the price chart."""
+    bars = engine.last_bars
+    closes = [b["close"] for b in bars]
+    out = []
+    for i in range(max(max(MA_WINDOWS) - 1, len(bars) - 365), len(bars)):
+        row = {"ts": bars[i]["ts"], "close": closes[i]}
+        for w in MA_WINDOWS:
+            row[f"ma{w}"] = sum(closes[i - w + 1:i + 1]) / w
+        out.append(row)
+    return out
+
+
+def _dd(values: list[float]) -> float:
+    peak, worst = (values[0] if values else 0.0), 0.0
+    for v in values:
+        peak = max(peak, v)
+        worst = min(worst, v / peak - 1 if peak else 0.0)
+    return worst
+
+
+def _perf(rows: list[dict], start_equity: float) -> dict | None:
+    """Summary of a run: return, worst drop, time in the market, and what holding BTC did over the same days."""
+    if not rows:
+        return None
+    eq = [float(r["equity"]) for r in rows]
+    c0, c1 = float(rows[0]["close"]), float(rows[-1]["close"])
+    return {"days": len(rows), "start_ts": int(rows[0]["ts"]), "return": eq[-1] / start_equity - 1,
+            "max_drawdown": _dd([start_equity] + eq),
+            "time_in_market": sum(1 for r in rows if float(r["weight"]) > 0) / len(rows),
+            "avg_position": sum(float(r["weight"]) for r in rows) / len(rows),
+            "btc_return": c1 / c0 - 1 if c0 else 0.0,
+            "btc_max_drawdown": _dd([float(r["close"]) for r in rows])}
+
+
+def _plan(eff: Settings, sig: dict | None, equity: float) -> list[dict]:
+    """What the bot would hold at each signal level, given today's volatility and the risk dial."""
+    if not sig or not sig.get("volatility"):
+        return []
+    out = []
+    for n in range(len(MA_WINDOWS) + 1):
+        s = n / len(MA_WINDOWS)
+        w = max(0.0, min(s * eff.risk_target / sig["volatility"], eff.max_leverage))
+        out.append({"averages_above": n, "signal": s, "position": w, "dollars": w * equity})
+    return out
 
 
 def _reference(eff: Settings) -> list[dict]:
@@ -174,6 +227,11 @@ def overview() -> dict:
     now = time.time()
     next_close = (int((now - 8 * 3600) // 86400) + 1) * 86400 + 8 * 3600
     shadow = t.get("shadow") or {}
+    sig = _signal_view(eff)
+    daily = [r for r in hist if r.get("event") != "FLATTEN"]
+    ref = _reference(eff)
+    c0 = float(hist[0]["close"]) if hist else 0.0
+    r0 = ref[0]["close"] if ref else 0.0
     checklist = [
         {"item": "Paper run of at least 30 days", "ok": days >= 30, "detail": f"{days:.0f} day(s) so far"},
         {"item": "Rules vs bot check is clean", "ok": shadow.get("ok") is True, "detail": f"{shadow.get('bars_compared', 0)} day(s) compared"},
@@ -190,11 +248,17 @@ def overview() -> dict:
         "drawdown": round(st.equity / st.peak_equity - 1 if st.peak_equity else 0.0, 4),
         "settings": _settings_view(eff), "base_risk_target": cfg.risk_target, "controls": ctl,
         "controls_enabled": bool(cfg.dashboard_password),
-        "signal": _signal_view(eff), "next_check": next_close, "health": health,
+        "signal": sig, "next_check": next_close, "health": health,
+        "plan": _plan(eff, sig, st.equity), "prices": _price_series(),
+        "performance": _perf(daily, cfg.start_equity), "reference_performance": _perf(ref, cfg.start_equity),
         "history": [{"ts": int(r["ts"]), "equity": float(r["equity"]), "weight": float(r["weight"]),
                      "close": float(r["close"]), "event": r["event"], "traded": float(r["traded"] or 0),
+                     "signal": float(r["signal"]) if r.get("signal") not in (None, "") else None,
+                     "target": float(r["target"]) if r.get("target") not in (None, "") else None,
+                     "btc_held": cfg.start_equity * float(r["close"]) / c0 if c0 else None,
                      "note": r.get("note", "")} for r in hist],
-        "reference": _reference(eff), "tracking": t, "checklist": checklist,
+        "reference": [{**r, "btc_held": cfg.start_equity * r["close"] / r0 if r0 else None} for r in ref],
+        "tracking": t, "checklist": checklist,
         "alerts_on": bool(cfg.telegram_token and cfg.telegram_chat_id), "activity": activity[-60:][::-1],
     }
 
@@ -203,6 +267,14 @@ def overview() -> dict:
 def equity() -> list[dict]:
     return [{"ts": int(r["ts"]), "equity": float(r["equity"]), "weight": float(r["weight"]),
              "close": float(r["close"]), "event": r["event"]} for r in store.history()]
+
+
+@app.get("/api/history.csv")
+def history_csv():
+    """The full day-by-day record, for your own files."""
+    if not os.path.exists(store.log_path):
+        raise HTTPException(status_code=404, detail="No history yet")
+    return FileResponse(store.log_path, media_type="text/csv", filename="levtrendbot-history.csv")
 
 
 @app.get("/api/tracking")
