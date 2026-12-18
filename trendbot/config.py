@@ -17,7 +17,7 @@ class Settings:
     max_leverage: float = 1.0        # hard cap on position size as a multiple of equity
     instrument: str = "spot"         # "spot" (no funding, cap forced to 1x) or "perp"
     fee_rate: float = 0.0025         # fee per unit of notional traded
-    rebalance_band: float = 0.03     # only trade when target differs from current by more than this
+    rebalance_band: float = 0.08     # only trade when target differs from current by more than this
     start_equity: float = 100.0
     max_drawdown_halt: float = 0.30  # go flat and stop if equity falls this far from its peak
     maintenance_margin: float = 0.025
@@ -57,7 +57,7 @@ class Settings:
             max_leverage=max(0.0, max_lev),
             instrument=instrument,
             fee_rate=_f("FEE_RATE", 0.0025 if instrument == "spot" else 0.0005),
-            rebalance_band=_f("REBALANCE_BAND", 0.03),
+            rebalance_band=_f("REBALANCE_BAND", 0.08),
             start_equity=_f("START_EQUITY", 100.0),
             max_drawdown_halt=_f("MAX_DRAWDOWN_HALT", 0.30),
             maintenance_margin=_f("MAINTENANCE_MARGIN", 0.025),
