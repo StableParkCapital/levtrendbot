@@ -1,0 +1,90 @@
+# levtrendbot
+
+BTC trend-following bot, paper trading only. One decision per day.
+
+## Rules
+
+1. Each day after the daily bar closes (08:00 UTC), read BTC daily closes.
+2. Signal = share of the 50, 100 and 200 day averages that price is above (0, 1/3, 2/3 or 1).
+3. Position = signal x (RISK_TARGET / 30-day realized volatility), capped at MAX_LEVERAGE. Never short.
+4. Trade only when the target differs from the current position by more than REBALANCE_BAND.
+5. If equity falls MAX_DRAWDOWN_HALT below its peak, go flat and stop until reset by hand.
+
+The backtest and the live engine run the same `step()` function, so paper results follow the tested logic exactly.
+
+## Settings (environment variables)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `RISK_TARGET` | `0.15` | The risk dial: annualized volatility target. Clamped at 0.90 in code. |
+| `MAX_LEVERAGE` | `1.0` | Hard cap on position size as a multiple of equity. Clamped at 5 in code. |
+| `INSTRUMENT` | `spot` | `spot` (no funding, cap forced to 1x) or `perp` (funding and liquidation modeled). |
+| `FEE_RATE` | `0.0025` spot, `0.0005` perp | Fee per unit of notional traded. |
+| `REBALANCE_BAND` | `0.03` | Minimum change in position before trading. |
+| `MAX_DRAWDOWN_HALT` | `0.30` | Kill switch. Set it above the backtest drawdown for your risk level, or it will trip. |
+| `START_EQUITY` | `100` | Paper account starting balance. |
+| `DATA_DIR` | `./data` | Where state and history are stored. Mount a volume here. |
+| `RUN_TOKEN` | empty | If set, `POST /api/run` requires header `X-Run-Token`. |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | empty | Optional alerts on trades and halts. |
+| `MODE` | `paper` | Only `paper` exists. Any other value refuses to start. |
+| `BROKER` | `paper` | `paper` or `sim`. Any other name refuses to start. |
+
+## Backtest reference (May 2019 to Dec 2026, $100 start)
+
+| Setup | Ends at | Sharpe | Max drawdown |
+|---|---|---|---|
+| spot, 15% risk target | $243 | 1.07 | -15% |
+| perp, 15%, 1x cap | $226 | 0.99 | -14% |
+| perp, 60%, 3x cap | $1,405 | 0.98 | -49% |
+
+Reproduce with `python -m trendbot.backtest` (set the env vars first). Past results, one asset, one period.
+
+## Order layer
+
+The strategy never calls an exchange. It talks to a `Broker` (see `trendbot/brokers.py`), which has two methods: `account()` and `submit_market()`.
+
+- `BROKER=paper` (default): the built-in simulator. This is what the backtest uses.
+- `BROKER=sim`: runs the live execution path against a simulated exchange with slippage. In-memory only, for tests and dry runs.
+- A real venue is added by subclassing `Broker` and registering it. None ships in this repo.
+
+With a real broker the bot reads equity and position from the venue every day, acts only on the latest bar, and re-checks the leverage cap at the order boundary.
+
+## Tracking
+
+- **Markouts** (`/api/tracking`): for each trade, where price went 1 hour, 1 day, 3 days and 7 days later, signed so positive means the trade was well timed. Also records slippage between the decision price and the fill.
+- **Shadow check**: replays the tested rules over the same days the bot has been running and compares positions bar by bar. `ok: false` means the live path did something the rules would not have.
+
+Tracking is observational. A failure there is reported and never blocks or changes trading.
+
+## Endpoints
+
+- `GET /` small status page
+- `GET /api/status` settings, state, drawdown, P&L, health (for a SHARPE tile)
+- `GET /api/equity` equity curve and trade events
+- `GET /api/tracking` markouts and shadow check
+- `POST /api/run` run the daily check now (idempotent)
+
+## Run locally (Windows PowerShell)
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+pytest -q
+uvicorn trendbot.app:app --port 8000
+```
+
+## Deploy on Railway
+
+1. Push this folder to a new repo in the StableParkCapital org.
+2. New Railway service from that repo (Stable Park account).
+3. Add a volume mounted at `/data` and set `DATA_DIR=/data`.
+4. Set `RISK_TARGET`, `MAX_LEVERAGE`, `INSTRUMENT` and, if wanted, the Telegram variables.
+5. The start command is in `Procfile`.
+
+## Limits
+
+- Paper only. No exchange keys, no orders.
+- Prices come from Deribit's public BTC perp, used as a proxy for spot.
+- Liquidation is checked against the daily low, which understates fast intraday moves.
+- On the first run it starts flat from the latest completed bar. It does not back-fill trades.

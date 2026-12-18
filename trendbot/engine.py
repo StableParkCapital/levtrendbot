@@ -1,0 +1,202 @@
+"""Paper-trading engine. One step per completed daily bar. The backtest replays the same step()."""
+import csv
+import json
+import os
+import time
+from dataclasses import dataclass, field, asdict
+
+from .config import Settings
+from .strategy import target_weight, MA_WINDOWS
+from . import data, tracking
+from .brokers import Broker, get_broker
+
+LOOKBACK_BARS = max(MA_WINDOWS) + 60
+STALE_AFTER_MS = 36 * 3_600_000
+
+
+@dataclass
+class State:
+    equity: float
+    weight: float = 0.0            # position as a multiple of equity, after the last bar
+    peak_equity: float = 0.0
+    last_bar_ts: int = 0
+    last_close: float = 0.0
+    halted: bool = False
+    halt_reason: str = ""
+    fees_paid: float = 0.0
+    funding_paid: float = 0.0
+    trades: int = 0
+    last: dict = field(default_factory=dict)
+
+
+def step(st: State, cfg: Settings, closes: list[float], bar: dict, funding: float = 0.0) -> dict:
+    """Advance one completed bar. `closes` ends with this bar's close. Mutates and returns a log row."""
+    event = ""
+    close, prev = bar["close"], st.last_close
+    # 1) mark the position held through this bar to market
+    if st.weight > 0 and prev > 0:
+        ret = close / prev - 1
+        if cfg.instrument == "perp":
+            low_ret = bar["low"] / prev - 1
+            if low_ret <= -(1 / st.weight - cfg.maintenance_margin):
+                st.equity *= 0.0001                       # margin lost
+                st.weight, st.halted, st.halt_reason = 0.0, True, "liquidated"
+                event = "LIQUIDATED"
+        if not st.halted or event != "LIQUIDATED":
+            fund = st.weight * funding if cfg.instrument == "perp" else 0.0
+            growth = 1 + st.weight * ret - fund
+            st.funding_paid += fund * st.equity
+            st.equity *= growth
+            st.weight = st.weight * (1 + ret) / growth    # weight drifts with price
+    st.peak_equity = max(st.peak_equity, st.equity)
+    # 2) drawdown kill switch
+    if not st.halted and st.peak_equity > 0 and st.equity / st.peak_equity - 1 <= -cfg.max_drawdown_halt:
+        st.halted, st.halt_reason = True, f"drawdown beyond {cfg.max_drawdown_halt:.0%}"
+        event = "HALTED"
+    # 3) decide the target for the next bar
+    info = target_weight(closes, cfg.risk_target, cfg.max_leverage)
+    target = 0.0 if st.halted else info["target"]
+    traded = 0.0
+    if target is not None:
+        band = cfg.rebalance_band * max(1.0, cfg.max_leverage)
+        if abs(target - st.weight) > band or (target == 0 and st.weight > 0):
+            traded = target - st.weight
+            fee = abs(traded) * cfg.fee_rate * st.equity
+            st.equity -= fee
+            st.fees_paid += fee
+            st.weight = target
+            st.trades += 1
+            event = event or ("BUY" if traded > 0 else "SELL")
+    st.last_bar_ts, st.last_close = bar["ts"], close
+    row = {"ts": bar["ts"], "close": close, "signal": info["signal"], "vol": info["vol"],
+           "target": target, "weight": round(st.weight, 6), "traded": round(traded, 6),
+           "equity": round(st.equity, 6), "event": event, "fill_price": close if traded else None, "slippage": 0.0}
+    st.last = row
+    return row
+
+
+def live_step(st: State, cfg: Settings, closes: list[float], bar: dict, broker: Broker) -> dict:
+    """Same decision rule as step(), but the account comes from a broker and trades are real orders to it."""
+    event, close = "", bar["close"]
+    acct = broker.account(close)
+    st.equity = acct.equity
+    st.weight = acct.position_usd / acct.equity if acct.equity > 0 else 0.0
+    st.peak_equity = max(st.peak_equity, st.equity)
+    if not st.halted and st.peak_equity > 0 and st.equity / st.peak_equity - 1 <= -cfg.max_drawdown_halt:
+        st.halted, st.halt_reason, event = True, f"drawdown beyond {cfg.max_drawdown_halt:.0%}", "HALTED"
+    info = target_weight(closes, cfg.risk_target, cfg.max_leverage)
+    target = 0.0 if st.halted else info["target"]
+    traded, fill_price, slippage = 0.0, None, 0.0
+    if target is not None:
+        band = cfg.rebalance_band * max(1.0, cfg.max_leverage)
+        if abs(target - st.weight) > band or (target == 0 and st.weight > 0):
+            want = min(target, cfg.max_leverage)                     # cap re-checked at the order boundary
+            fill = broker.submit_market((want - st.weight) * st.equity, close)
+            after = broker.account(close)
+            traded = after.position_usd / after.equity - st.weight if after.equity > 0 else 0.0
+            st.equity, st.weight = after.equity, after.position_usd / after.equity if after.equity > 0 else 0.0
+            st.fees_paid += fill.fee
+            st.trades += 1
+            fill_price = fill.price
+            slippage = (fill.price / close - 1) * (1 if fill.delta_usd > 0 else -1)   # positive = cost
+            event = event or ("BUY" if fill.delta_usd > 0 else "SELL")
+    st.last_bar_ts, st.last_close = bar["ts"], close
+    row = {"ts": bar["ts"], "close": close, "signal": info["signal"], "vol": info["vol"],
+           "target": target, "weight": round(st.weight, 6), "traded": round(traded, 6),
+           "equity": round(st.equity, 6), "event": event, "fill_price": fill_price, "slippage": round(slippage, 6)}
+    st.last = row
+    return row
+
+
+class Store:
+    """State as JSON plus an append-only CSV log, in DATA_DIR (mount a volume there)."""
+
+    def __init__(self, cfg: Settings):
+        os.makedirs(cfg.data_dir, exist_ok=True)
+        self.state_path = os.path.join(cfg.data_dir, "state.json")
+        self.log_path = os.path.join(cfg.data_dir, "history.csv")
+        self.cfg = cfg
+
+    def load(self) -> State:
+        if os.path.exists(self.state_path):
+            with open(self.state_path) as f:
+                return State(**json.load(f))
+        return State(equity=self.cfg.start_equity, peak_equity=self.cfg.start_equity)
+
+    def save(self, st: State, rows: list[dict]) -> None:
+        tmp = self.state_path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(asdict(st), f)
+        os.replace(tmp, self.state_path)          # atomic: never a half-written state file
+        if rows:
+            new = not os.path.exists(self.log_path)
+            with open(self.log_path, "a", newline="") as f:
+                w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+                if new:
+                    w.writeheader()
+                w.writerows(rows)
+
+    def history(self) -> list[dict]:
+        if not os.path.exists(self.log_path):
+            return []
+        with open(self.log_path) as f:
+            return list(csv.DictReader(f))
+
+
+_brokers: dict[str, Broker] = {}
+
+
+def _broker_for(cfg: Settings) -> Broker | None:
+    if cfg.broker == "paper":
+        return None
+    if cfg.broker not in _brokers:
+        _brokers[cfg.broker] = get_broker(cfg)
+    return _brokers[cfg.broker]
+
+
+def run_once(cfg: Settings, store: Store, notify=None, now_ms: int | None = None) -> dict:
+    """Process every completed bar not yet seen. Safe to call repeatedly; catches up after downtime."""
+    now_ms = now_ms or int(time.time() * 1000)
+    st = store.load()
+    bars = data.daily_bars(cfg.symbol, now_ms - (LOOKBACK_BARS + 400) * data.DAY_MS, now_ms)
+    if not bars:
+        raise RuntimeError("no price data returned")
+    if now_ms - (bars[-1]["ts"] + data.DAY_MS) > STALE_AFTER_MS:
+        raise RuntimeError("price data is stale; refusing to act on it")
+    if st.last_bar_ts == 0:
+        # first run: start from the latest completed bar, flat, no back-filled trades
+        st.last_bar_ts, st.last_close = bars[-2]["ts"], bars[-2]["close"]
+    todo = [i for i, b in enumerate(bars) if b["ts"] > st.last_bar_ts]
+    broker = _broker_for(cfg)
+    if broker is not None:
+        todo = todo[-1:]            # a real account can only act on the latest bar, never on missed ones
+    rows = []
+    if todo:
+        funding = {}
+        if cfg.instrument == "perp" and broker is None:
+            funding = data.funding_by_bar(cfg.symbol, bars[todo[0]]["ts"], bars[todo[-1]]["ts"] + data.DAY_MS)
+        for i in todo:
+            closes = [b["close"] for b in bars[max(0, i - LOOKBACK_BARS):i + 1]]
+            if broker is None:
+                row = step(st, cfg, closes, bars[i], funding.get(bars[i]["ts"], 0.0))
+            else:
+                row = live_step(st, cfg, closes, bars[i], broker)
+            rows.append(row)
+            if notify and row["event"]:
+                notify(row, st)
+        store.save(st, rows)
+    # tracking is observational only: a failure here must never block or alter trading
+    track_error = None
+    try:
+        hist = store.history()
+        pending = any(float(r["traded"] or 0) != 0 for r in hist)
+        if rows or pending:
+            tracking.update_markouts(cfg, hist, bars, now_ms)
+        if rows:
+            fund = {}
+            if cfg.instrument == "perp" and hist:
+                fund = data.funding_by_bar(cfg.symbol, int(hist[0]["ts"]), bars[-1]["ts"] + data.DAY_MS)
+            tracking.shadow_check(cfg, hist, bars, fund)
+    except Exception as e:
+        track_error = repr(e)[:200]
+    return {"processed": len(rows), "state": asdict(st), "tracking_error": track_error}
