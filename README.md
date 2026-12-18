@@ -9,6 +9,7 @@ BTC trend-following bot, paper trading only. One decision per day.
 3. Position = signal x (RISK_TARGET / 30-day realized volatility), capped at MAX_LEVERAGE. Never short.
 4. Trade only when the target differs from the current position by more than REBALANCE_BAND.
 5. If equity falls MAX_DRAWDOWN_HALT below its peak, go flat and stop until reset by hand.
+6. Between daily checks, an intraday guard looks every 10 minutes. If the balance is down GUARD_LOSS since the last daily check, it cuts the position to GUARD_KEEP of its size. It acts at most once a day and only ever reduces risk.
 
 The backtest and the live engine run the same `step()` function, so paper results follow the tested logic exactly.
 
@@ -21,6 +22,8 @@ The backtest and the live engine run the same `step()` function, so paper result
 | `INSTRUMENT` | `spot` | `spot` (no funding, cap forced to 1x) or `perp` (funding and liquidation modeled). |
 | `FEE_RATE` | `0.0025` spot, `0.0005` perp | Fee per unit of notional traded. |
 | `REBALANCE_BAND` | `0.08` | Minimum change in position before trading. |
+| `GUARD_LOSS` | `0.12` perp, off for spot | Intraday guard level: account loss since the daily check. `0` turns it off. |
+| `GUARD_KEEP` | `0.5` | Share of the position the guard keeps. `0` goes flat. |
 | `MAX_DRAWDOWN_HALT` | `0.30` | Kill switch. Set it above the backtest drawdown for your risk level, or it will trip. |
 | `START_EQUITY` | `100` | Paper account starting balance. |
 | `DATA_DIR` | `./data` | Where state and history are stored. Mount a volume here. |
@@ -40,6 +43,19 @@ The backtest and the live engine run the same `step()` function, so paper result
 | perp, 60%, 3x cap | $1,405 | 0.98 | -49% |
 
 Reproduce with `python -m trendbot.backtest` (set the env vars first). Past results, one asset, one period.
+
+## Intraday guard: what the test showed
+
+Hour-by-hour backtest at a 75% risk dial and 3.75x cap, May 2019 to Dec 2026 (`tools/guard_backtest.py`):
+
+| Guard | $100 ends at | Sharpe | Max drawdown | Worst day | Triggers a year |
+|---|---|---|---|---|---|
+| None | $2,040 | 0.98 | -55% | -23% | 0 |
+| Down 12%, cut to half (default) | $2,264 | 1.01 | -55% | -19% | 1.6 |
+| Down 10%, go flat | $1,851 | 0.96 | -55% | -22% | 2.7 |
+| Resting stop order at 12%, go flat | $1,096 | 0.83 | -53% | -14% | 3.1 |
+
+The guard is cheap insurance, not a return booster. It trimmed the worst day a little and left drawdown unchanged. Tight guards and resting stop orders cap the worst day better but get shaken out by BTC's wicks and cost a third or more of the return. The bot's own replay on the dashboard uses daily bars and does not include the guard.
 
 ## Dashboard
 
