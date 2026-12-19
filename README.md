@@ -90,6 +90,15 @@ through the real `step()` and `guard_cut()` with today's risk settings, so entri
 the kill switch can be watched on demand. It is always paper, saves nothing and places no order. The prices are invented
 to exercise the engine; the results are not a forecast.
 
+## Price source
+
+`PRICE_SOURCE=deribit` (default) reads everything from Deribit. `PRICE_SOURCE=polymarket` prices the paper account on
+Polymarket Perps public market data: daily bars built from its hourly candles (08:00 UTC close), its hourly funding and
+its mark price, with Deribit supplying the history before that market listed in August 2026. `trendbot/polymarket.py`
+calls only the unauthenticated `/v1/info/*` endpoints; it has no account, key or order code, and a test enforces that.
+`settings.env` also sets the simulator's fee, maintenance margin and smallest order to that contract's published terms,
+and the dashboard shows whether they still match.
+
 ## Going live
 
 Real orders need all of these, and the dashboard's go-live checklist shows each one:

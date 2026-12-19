@@ -41,6 +41,7 @@ def run(cfg: Settings, start: str = "2019-05-01", bars=None, funding=None) -> tu
 
 if __name__ == "__main__":
     cfg = Settings.from_env()
+    data.use(cfg.price_source)
     _, stats = run(cfg, sys.argv[1] if len(sys.argv) > 1 else "2019-05-01")
     print(f"instrument={cfg.instrument} risk_target={cfg.risk_target} max_leverage={cfg.max_leverage} fee={cfg.fee_rate}")
     for k, v in stats.items():
