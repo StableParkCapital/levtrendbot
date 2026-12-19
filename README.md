@@ -99,6 +99,19 @@ calls only the unauthenticated `/v1/info/*` endpoints; it has no account, key or
 `settings.env` also sets the simulator's fee, maintenance margin and smallest order to that contract's published terms,
 and the dashboard shows whether they still match.
 
+## Daily heartbeat, slippage and the SHARPE hub
+
+- **Heartbeat.** With Telegram set, every daily check that ends without a trade sends one short message (price,
+  signal, position, balance, the next buy and sell levels). A day with no message means the bot needs a look.
+  Trade days send the trade message instead. `HEARTBEAT=off` turns it off.
+- **Slippage.** `SLIPPAGE` (0.0005 in `settings.env`) makes every paper fill that much worse than the daily close:
+  buys fill higher, sells lower. The cost is tracked beside fees.
+- **SHARPE.** `GET /api/summary` serves version 1 of the SHARPE summary contract, read-only. Set `SHARPE_TOKEN`
+  (24+ characters) here and the same value as `BOT_TOKEN_LEVTREND` on SHARPE, and add
+  `levtrend=https://<this service>` to SHARPE's `BOTS`. Without the token the address answers 404. The token reads
+  the summary and nothing else; the dashboard password is not accepted there. `PUBLIC_URL` adds the dashboard link
+  and `ACCOUNT_LABEL` names the account card (default `levtrend-paper`).
+
 ## Going live
 
 Real orders need all of these, and the dashboard's go-live checklist shows each one:

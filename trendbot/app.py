@@ -47,7 +47,7 @@ def _password_ok(request: Request) -> bool:
 @app.middleware("http")
 async def guard(request: Request, call_next):
     """With DASHBOARD_PASSWORD set, every page and endpoint needs it (any username)."""
-    if cfg.dashboard_password and request.url.path != "/healthz":
+    if cfg.dashboard_password and request.url.path not in ("/healthz", "/api/summary"):   # the summary checks its own token
         token_ok = cfg.run_token and hmac.compare_digest(request.headers.get("x-run-token", ""), cfg.run_token)
         if not (_password_ok(request) or token_ok):
             return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="levtrendbot"'})
@@ -73,15 +73,50 @@ def _send(text: str) -> bool:
         return False                              # an alert failure must never stop the engine
 
 
+def _sig_text(signal) -> str:
+    return "n/a" if signal is None else f"{round(signal * 3)} of 3 averages"
+
+
 def notify(row: dict, st) -> None:
-    day = datetime.fromtimestamp(row["ts"] / 1000, tz=timezone.utc).strftime("%b %d")
+    day = datetime.fromtimestamp((row["ts"] + data.DAY_MS) / 1000, tz=timezone.utc).strftime("%b %d")
     money = "REAL" if cfg.live_ok else "paper"
-    sig = "n/a" if row["signal"] is None else f"{row['signal']:.2f}"
     text = (f"BTC trend bot ({money}) {day}: {row['event']}\n"
-            f"BTC {row['close']:,.0f} | signal {sig} | position {row['weight']:.0%} of account\n"
+            f"BTC {row['close']:,.0f} | signal {_sig_text(row['signal'])} | position {row['weight']:.0%} of account\n"
             f"Balance ${st.equity:,.2f}")
     log(text.replace("\n", " | "))
     _send(text)
+
+
+def heartbeat_text(row: dict, st, prev_equity: float | None, sig: dict | None, paused: bool = False) -> str:
+    """The daily 'still alive' message for a day with no trade: where things stand and what would change it."""
+    day = datetime.fromtimestamp((row["ts"] + data.DAY_MS) / 1000, tz=timezone.utc).strftime("%b %d")
+    money = "REAL" if cfg.live_ok else "paper"
+    change = "" if prev_equity is None else f" ({st.equity - prev_equity:+,.2f} today)"
+    lines = [f"BTC trend bot ({money}) {day}: daily check, no trade" + (" (paused)" if paused else ""),
+             f"BTC {row['close']:,.0f} | signal {_sig_text(row['signal'])} | position {row['weight']:.0%} of account",
+             f"Balance ${st.equity:,.2f}{change}"]
+    if st.halted:
+        lines.append(f"Stopped by the kill switch ({st.halt_reason}). Reset it on the dashboard to trade again.")
+    elif sig:
+        if sig.get("next_up"):
+            lines.append(f"Buys more above {sig['next_up']['average']:,.0f} ({sig['next_up']['days']} day average)")
+        if sig.get("next_down"):
+            lines.append(f"Sells some below {sig['next_down']['average']:,.0f} ({sig['next_down']['days']} day average)")
+    return "\n".join(lines)
+
+
+def _heartbeat(out: dict) -> None:
+    """Sent once per daily check that ended without a trade (trades already send their own message)."""
+    if not cfg.heartbeat or not out.get("processed") or out["processed"] > 3:
+        return
+    st = store.load()
+    row = st.last or {}
+    if not row or row.get("event"):
+        return
+    hist = [r for r in store.history() if r.get("event") not in ("FLATTEN", "GUARD")]
+    prev = float(hist[-2]["equity"]) if len(hist) >= 2 else None
+    eff, ctl = controls.effective(cfg)
+    _send(heartbeat_text(row, st, prev, _signal_view(eff), bool(ctl.get("paused"))))
 
 
 def _run() -> dict:
@@ -91,6 +126,10 @@ def _run() -> dict:
             health.update(last_run=int(time.time()), last_error=out.get("tracking_error") and "tracking: " + out["tracking_error"])
             if out["processed"]:
                 log(f"Daily check done: {out['processed']} bar(s) processed")
+                try:
+                    _heartbeat(out)
+                except Exception as e:            # an alert problem must never count as a failed check
+                    log("Heartbeat not sent: " + repr(e)[:120])
             return out
         except Exception as e:                    # keep the loop alive; surface the error on the dashboard
             if health["last_error"] != repr(e)[:300]:
@@ -140,6 +179,7 @@ def _settings_view(c: Settings) -> dict:
             "max_drawdown_halt": c.max_drawdown_halt, "symbol": c.symbol, "broker": c.broker,
             "start_equity": c.start_equity, "guard_loss": c.guard_loss, "guard_keep": c.guard_keep,
             "price_source": c.price_source, "maintenance_margin": c.maintenance_margin, "min_order_usd": c.min_order_usd,
+            "slippage": c.slippage, "heartbeat": c.heartbeat, "sharpe_connected": len(c.sharpe_token) >= 24,
             "hard_max_risk_target": HARD_MAX_RISK_TARGET,
             "hard_max_leverage": HARD_MAX_LEVERAGE}
 
@@ -383,6 +423,92 @@ def replay_view(scenario: str = "uptrend") -> dict:
         return replay.run(eff, scenario)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
+
+
+# ---- SHARPE hub ---------------------------------------------------------------
+
+_summary_hits: list[float] = []
+
+
+def _round_trips(hist: list[dict]) -> tuple[int, int, float]:
+    """Closed trades (flat to flat), how many made money, and the balance when the open one began."""
+    trades = wins = 0
+    base = start = cfg.start_equity
+    was_in = False
+    for r in hist:
+        w, eq = float(r["weight"]), float(r["equity"])
+        if w > 0 and not was_in:
+            start, was_in = base, True
+        elif w == 0 and was_in:
+            trades, wins, was_in = trades + 1, wins + (eq > start), False
+        if w == 0:
+            base = eq
+    return trades, wins, (start if was_in else base)
+
+
+def build_summary() -> dict:
+    """Version 1 of the SHARPE summary contract. Read-only numbers; no settings, tokens or controls."""
+    st = store.load()
+    eff, ctl = controls.effective(cfg)
+    hist = store.history()
+    daily = [r for r in hist if r.get("event") not in ("FLATTEN", "GUARD")]
+    trades, wins, open_base = _round_trips(hist)
+    in_pos = st.weight > 0
+    open_pnl = st.equity - open_base if in_pos else 0.0
+    today = st.equity - float(daily[-2]["equity"]) if len(daily) >= 2 else 0.0
+    sig = _signal_view(eff)
+    fresh = sig is not None and sig["hours_since_close"] < 36
+    issues = []
+    if health["last_error"]:
+        issues.append(str(health["last_error"])[:200])
+    if st.halted:
+        issues.append("stopped by the kill switch: " + st.halt_reason)
+    if health["last_run"] is not None and not fresh:
+        issues.append("price data is stale")
+    last = activity[-1] if activity else None
+    pos = []
+    if in_pos:
+        pos = [{"game": "BTC-USD perp", "market": f"BTC at ${st.last_close:,.0f}, {st.weight:.2f}x of the account (qty is dollars of BTC)",
+                "side": "long", "qty": round(st.weight * st.equity), "avgCost": 0, "bid": 0,
+                "value": round(st.weight * st.equity, 2), "pnl": round(open_pnl, 2)}]
+    guard_txt = f", intraday guard at -{eff.guard_loss:.0%}" if eff.guard_loss > 0 else ""
+    return {
+        "v": 1, "strategy": "levtrend", "name": "BTC trend (levtrendbot)",
+        "rules": (f"Long BTC only while it is above its 50, 100 or 200 day average. Size = signal x {eff.risk_target:.0%} "
+                  f"risk dial / volatility, capped at {eff.max_leverage:g}x. Kill switch at -{eff.max_drawdown_halt:.0%}{guard_txt}.")[:199],
+        "version": os.environ.get("RAILWAY_GIT_COMMIT_SHA", "")[:7], "started": health["started"], "now": int(time.time()),
+        "mode": "live" if cfg.live_ok else "paper", "liveEnabled": cfg.live_enabled, "paused": bool(ctl.get("paused")),
+        "account": {"label": cfg.account_label, "ok": True, "buyingPower": round(st.equity, 2),
+                    "note": "" if cfg.live_ok else "paper balance, not real money"},
+        "stake": f"{eff.risk_target:.0%} risk dial, {eff.max_leverage:g}x cap",
+        "pnl": {"realized": round(st.equity - cfg.start_equity - open_pnl, 2), "open": round(open_pnl, 2),
+                "trades": trades, "wins": wins, "today": round(today, 2)},
+        "positions": pos, "orders": 0, "bids": 0, "exits": 0, "games": [],
+        "health": {"ok": not issues and health["last_run"] is not None, "issues": issues, "feedOk": fresh,
+                   "lastEvent": (last or {}).get("msg", "")[:240], "lastEventAt": (last or {}).get("t", 0)},
+        "dashboard": cfg.public_url,
+        "equity": [{"t": (int(r["ts"]) + data.DAY_MS) // 1000, "v": round(float(r["equity"]) - cfg.start_equity, 2)}
+                   for r in daily[-300:]],
+    }
+
+
+@app.get("/api/summary")
+def summary(authorization: str = Header(default="")) -> Response:
+    """For the SHARPE hub only. Needs SHARPE_TOKEN (24+ characters); without one this address does not exist.
+    The dashboard password is not accepted here, and this token opens nothing else."""
+    import json
+    head = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+    if len(cfg.sharpe_token) < 24:
+        return Response(status_code=404, headers=head)
+    now = time.time()
+    _summary_hits[:] = [t for t in _summary_hits if now - t < 1]
+    if len(_summary_hits) >= 4:
+        return Response("too many requests", status_code=429, headers=head)
+    _summary_hits.append(now)
+    supplied = authorization[7:] if authorization.lower().startswith("bearer ") else ""
+    if not hmac.compare_digest(supplied.encode(), cfg.sharpe_token.encode()):
+        return Response("token required", status_code=401, headers={**head, "WWW-Authenticate": 'Bearer realm="levtrendbot summary"'})
+    return Response(json.dumps(build_summary()), media_type="application/json", headers=head)
 
 
 # ---- controls ---------------------------------------------------------------

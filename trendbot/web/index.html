@@ -226,7 +226,7 @@ function render(o){
   // Results
   tiles('perfTiles',pf?[['Days running',String(pf.days),'since '+day(pf.start_ts+DAY)],['Return',spct(pf.return,2),'holding BTC: '+(pf.btc_return>0?'+':'')+pct(pf.btc_return,1)],
     ['Worst drop',spct(pf.max_drawdown,1),'holding BTC: '+pct(pf.btc_max_drawdown,1)],['Time in market',pct(pf.time_in_market),'average position '+pct(pf.avg_position,1)],
-    ['Trades',String(s.trades),'fees paid '+usd(s.fees_paid)]]:[['Days running','0','starts at the first daily check']]);
+    ['Trades',String(s.trades),'fees '+usd(s.fees_paid)+' · slippage '+usd(s.slippage_paid||0)]]:[['Days running','0','starts at the first daily check']]);
   const H=o.history.filter(r=>r.event!=='FLATTEN'&&r.event!=='GUARD');
   $('chartBotNote').textContent=chart('chartBot','legBot',[{label:'Bot balance',color:'var(--spark)',width:2,pts:H.map(r=>[r.ts+DAY,r.equity])},
     {label:'Same money held in BTC',color:'var(--sub)',pts:H.map(r=>[r.ts+DAY,r.btc_held])}],'Bot balance against holding BTC',(v,ax)=>ax?'$'+v.toFixed(0):usd(v))?
@@ -276,13 +276,13 @@ function render(o){
   const fresh=sig?sig.hours_since_close:null,err=o.health.last_error;
   tiles('healthTiles',[['Last check',esc(ago(o.health.last_run)),err?'<span class="bad">error</span>':'no errors'],
     ['Price data',fresh==null?'-':fresh.toFixed(0)+' h old',fresh!=null&&fresh<36?'fresh (limit 36 h)':'<span class="bad">stale</span>'],
-    ['Running since',esc(tm(o.health.started)),'this deployment'],['Phone alerts',o.alerts_on?'<span class="good">On</span>':'<span class="warn">Off</span>','']]);
+    ['Running since',esc(tm(o.health.started)),'this deployment'],['SHARPE hub',cf.sharpe_connected?'<span class="good">Token set</span>':'<span class="warn">Not set</span>',cf.sharpe_connected?'summary can be read':'set SHARPE_TOKEN'],['Phone alerts',o.alerts_on?'<span class="good">On</span>':'<span class="warn">Off</span>','']]);
   const sh=o.tracking.shadow||{};
   $('shadow').innerHTML=sh.bars_compared==null?'<span class="sub">'+esc(sh.note||'Runs after the first daily check.')+'</span>':
     '<span class="'+(sh.ok?'yes':'no')+'">'+(sh.ok?'Matches the rules':'Does not match')+'</span> over '+sh.bars_compared+' day(s). Largest position gap '+
     pct(sh.max_position_gap,2)+', largest balance gap '+pct(sh.max_equity_gap,3)+'.'+(sh.manual_since?' <span class="sub">Comparison stops at '+
     esc(day(sh.manual_since+DAY))+', when a manual control was first used.</span>':'');
-  $('alertHead').innerHTML=o.alerts_on?'<b class="good">On.</b> <span class="sub">You get a message on every trade and if the kill switch trips.</span>':
+  $('alertHead').innerHTML=o.alerts_on?'<b class="good">On.</b> <span class="sub">You get a message on every trade, if the kill switch trips, and '+(cf.heartbeat?'one after every daily check even when nothing trades.':'nothing on quiet days (HEARTBEAT is off).')+'</span>':
     '<b class="warn">Off.</b> <span class="sub">Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID on the server to turn them on.</span>';
   if(!o.alerts_on)$('testAlert').disabled=true;
   $('log').innerHTML=o.activity.length?o.activity.map(a=>'<div><span class="sub">'+esc(tm(a.t))+'</span> '+esc(a.msg)+'</div>').join(''):'<div class="sub">Nothing yet</div>';
@@ -290,7 +290,7 @@ function render(o){
   table('cfg',[['Setting'],['Value',1]],[['Money',real?'<b class="bad">real</b>':'paper'],['Instrument',esc(cf.instrument)],['Order module',esc(cf.broker)],
     ['Risk dial',pct(cf.risk_target)],['Leverage cap',cf.max_leverage+'x'],['Kill switch level',pct(cf.max_drawdown_halt)+' below peak'],
     ['Intraday guard',cf.guard_loss>0?'down '+pct(cf.guard_loss)+' in a day: '+(cf.guard_keep>0?'cut to '+pct(cf.guard_keep)+' of position':'go flat'):'off'],
-    ['Fee per trade',pct(cf.fee_rate,3)],['Minimum change before trading',pct(cf.rebalance_band)+' of account'],
+    ['Fee per trade',pct(cf.fee_rate,3)],['Assumed slippage per trade',pct(cf.slippage,3)],['Minimum change before trading',pct(cf.rebalance_band)+' of account'],
     ['Starting balance',usd(cf.start_equity)],['Price source',cf.price_source==='polymarket'?'BTC-USD, Polymarket Perps public data (Deribit before Aug 2026)':esc(cf.symbol)+' (Deribit)'],
     ['Maintenance margin',pct(cf.maintenance_margin,1)],['Smallest order',cf.min_order_usd>0?usd(cf.min_order_usd,0):'none']],'');
 }

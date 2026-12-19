@@ -26,6 +26,7 @@ class State:
     fees_paid: float = 0.0
     funding_paid: float = 0.0
     trades: int = 0
+    slippage_paid: float = 0.0
     day_equity: float = 0.0        # balance right after the last daily check; the guard measures losses from here
     guard_bar: int = 0             # daily bar on which the guard last acted (it acts at most once per day)
     last: dict = field(default_factory=dict)
@@ -66,16 +67,19 @@ def step(st: State, cfg: Settings, closes: list[float], bar: dict, funding: floa
         if (abs(target - st.weight) > band or (target == 0 and st.weight > 0)) and not too_small:
             traded = target - st.weight
             fee = abs(traded) * cfg.fee_rate * st.equity
-            st.equity -= fee
+            slip = abs(traded) * cfg.slippage * st.equity         # paper fills a little worse than the close
+            st.equity -= fee + slip
             st.fees_paid += fee
+            st.slippage_paid += slip
             st.weight = target
             st.trades += 1
             event = event or ("BUY" if traded > 0 else "SELL")
     st.last_bar_ts, st.last_close, st.day_equity = bar["ts"], close, st.equity
+    fill = close * (1 + cfg.slippage * (1 if traded > 0 else -1)) if traded else None
     row = {"ts": bar["ts"], "close": close, "signal": info["signal"], "vol": info["vol"],
            "target": target, "weight": round(st.weight, 6), "traded": round(traded, 6),
-           "equity": round(st.equity, 6), "event": event, "fill_price": close if traded else None, "slippage": 0.0,
-           "note": note}
+           "equity": round(st.equity, 6), "event": event, "fill_price": fill,
+           "slippage": cfg.slippage if traded else 0.0, "note": note}
     st.last = row
     return row
 
@@ -128,14 +132,15 @@ def guard_cut(st: State, cfg: Settings, price: float) -> dict | None:
         return None
     w_now = st.weight * (price / st.last_close) / growth          # leverage has drifted up as the price fell
     sold = w_now * (1 - cfg.guard_keep)
-    fee = sold * cfg.fee_rate * eq_now
-    st.equity, st.weight = eq_now - fee, w_now * cfg.guard_keep
+    fee, slip = sold * cfg.fee_rate * eq_now, sold * cfg.slippage * eq_now
+    st.equity, st.weight = eq_now - fee - slip, w_now * cfg.guard_keep
     st.fees_paid += fee
+    st.slippage_paid += slip
     st.trades += 1
     st.last_close, st.guard_bar = price, st.last_bar_ts          # the next daily check marks from this price
     row = {"ts": st.last_bar_ts, "close": price, "signal": None, "vol": None, "target": round(st.weight, 6),
            "weight": round(st.weight, 6), "traded": round(-sold, 6), "equity": round(st.equity, 6), "event": "GUARD",
-           "fill_price": price, "slippage": 0.0, "note": "guard"}
+           "fill_price": price * (1 - cfg.slippage), "slippage": cfg.slippage, "note": "guard"}
     st.last = row
     return row
 
@@ -263,8 +268,10 @@ def flatten(cfg: Settings, store: Store) -> dict:
             after = broker.account(st.last_close)
             traded, st.equity, st.weight = -st.weight, after.equity, 0.0
     elif st.weight > 0:
-        fee = st.weight * cfg.fee_rate * st.equity
-        traded, st.equity, st.weight = -st.weight, st.equity - fee, 0.0
+        fee, slip = st.weight * cfg.fee_rate * st.equity, st.weight * cfg.slippage * st.equity
+        price = st.last_close * (1 - cfg.slippage)
+        st.slippage_paid += slip
+        traded, st.equity, st.weight = -st.weight, st.equity - fee - slip, 0.0
     rows = []
     if traded:
         st.fees_paid += fee
