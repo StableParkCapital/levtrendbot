@@ -352,6 +352,17 @@ def selftest() -> dict:
     return {"ok": ok, "mode": cfg.mode, "broker": cfg.broker, "checks": checks}
 
 
+@app.get("/api/replay")
+def replay_view(scenario: str = "uptrend") -> dict:
+    """Demo replay: made-up prices through the real engine, using today's risk settings. Touches no saved state."""
+    from . import replay
+    eff, _ = controls.effective(cfg)
+    try:
+        return replay.run(eff, scenario)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
 # ---- controls ---------------------------------------------------------------
 
 @app.post("/api/run")

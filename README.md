@@ -82,6 +82,14 @@ Controls (only active when `DASHBOARD_PASSWORD` is set):
 
 With `DASHBOARD_PASSWORD` set, every page and endpoint asks for it (any username). `/healthz` stays open for uptime checks.
 
+## Demo replay
+
+The live market can sit below its averages for months, and the bot then does nothing. The Demo section of the dashboard
+(and `GET /api/replay?scenario=uptrend|shock|collapse|gap`, or `python -m trendbot.replay gap`) runs made-up prices
+through the real `step()` and `guard_cut()` with today's risk settings, so entries, rebalances, the intraday guard and
+the kill switch can be watched on demand. It is always paper, saves nothing and places no order. The prices are invented
+to exercise the engine; the results are not a forecast.
+
 ## Going live
 
 Real orders need all of these, and the dashboard's go-live checklist shows each one:
