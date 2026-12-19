@@ -10,7 +10,9 @@
 @media (prefers-color-scheme:dark){:root{--s2:#e76624;--s3:#00a888;--spark:#338ced;--bg:#0b0b0b;--card:#191919;--ink:#efefef;--sub:#9c9c9c;--line:#303030;--good:#3fc455;--bad:#eb6263;--warn:#e0a52a;--accent:#338ced}}
 *{box-sizing:border-box}[hidden]{display:none!important}html{scroll-behavior:smooth;scroll-padding-top:52px}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
-main{max-width:1100px;margin:0 auto;padding:16px}
+main{max-width:1680px;margin:0 auto;padding:16px}
+.cols{display:grid;gap:0 20px}.cols>div{min-width:0}
+@media(min-width:1100px){main{padding:20px 28px}.cols{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}.cols.even{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.cols h3:first-child{margin-top:0}#demoEvents{max-height:560px!important}.tile b{font-size:22px}}
 h1{font-size:20px;margin:0 0 4px;font-weight:600}h2{font-size:15px;margin:28px 0 8px;font-weight:600}
 h3{font-size:13px;margin:14px 0 6px;font-weight:600;color:var(--sub)}
 .sub{color:var(--sub)}.small{font-size:12px}.row{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}
@@ -59,40 +61,39 @@ details summary{cursor:pointer;font-weight:600}details[open] summary{margin-bott
 <div class="row" id="tiles"></div>
 
 <h2 id="signalH">Signal</h2>
-<div class="card"><div class="chart" id="chartPrice"></div><div class="legend" id="legPrice"></div>
-<div class="sub small" style="margin-top:6px">BTC daily close against its three averages over the last year. The bot holds BTC only while the price is above at least one of them.</div></div>
+<div class="cols"><div><div class="card"><div class="chart" id="chartPrice"></div><div class="legend" id="legPrice"></div>
+<div class="sub small" style="margin-top:6px">BTC daily close against its three averages over the last year. The bot holds BTC only while the price is above at least one of them.</div></div></div><div>
 <h3>Where the price stands against each average</h3>
 <div class="wrap"><table id="signal" class="tight"></table></div>
 <h3>What it would hold at each signal level today</h3>
 <div class="wrap"><table id="plan" class="tight"></table></div>
-<div class="sub small" id="signalNote" style="margin-top:6px"></div>
+<div class="sub small" id="signalNote" style="margin-top:6px"></div></div></div>
 
 <h2 id="perfH">Results</h2>
 <div class="row" id="perfTiles"></div>
-<div class="card"><div class="chart" id="chartBot"></div><div class="legend" id="legBot"></div><div class="sub small" id="chartBotNote" style="margin-top:6px"></div></div>
-<h3>Trades</h3><div class="wrap"><table id="trades" class="tight"></table></div><div class="more"><button id="moreTrades" hidden></button></div>
+<div class="cols"><div><div class="card"><div class="chart" id="chartBot"></div><div class="legend" id="legBot"></div><div class="sub small" id="chartBotNote" style="margin-top:6px"></div></div></div><div>
+<h3>Trades</h3><div class="wrap"><table id="trades" class="tight"></table></div><div class="more"><button id="moreTrades" hidden></button></div></div></div>
 <h3>Trade timing</h3><div class="sub small" style="margin-bottom:6px">Where the price went after each trade. Positive means the trade was well timed.</div><div class="wrap"><table id="markouts" class="tight"></table></div><div class="more"><button id="moreMk" hidden></button></div>
 
-<h2 id="logH">Daily log</h2>
+<div class="cols even"><div><h2 id="logH">Daily log</h2>
 <div class="sub small" style="margin-bottom:6px">One row per daily check, newest first. A new row each day is the simplest proof the bot is alive.</div>
 <div class="wrap"><table id="daily" class="tight"></table></div>
-<div style="margin-top:8px"><a href="/api/history.csv" id="csv">Download the full history (CSV)</a></div>
-
+<div style="margin-top:8px"><a href="/api/history.csv" id="csv">Download the full history (CSV)</a></div></div><div>
 <h2 id="expectH">What to expect</h2>
 <div class="card"><div class="chart" id="chartRef"></div><div class="legend" id="legRef"></div>
 <div class="row" id="refTiles" style="margin-bottom:0"></div>
-<div class="sub small" id="chartRefNote" style="margin-top:6px"></div></div>
+<div class="sub small" id="chartRefNote" style="margin-top:6px"></div></div></div></div>
 
 <h2 id="demoH">Demo replay</h2>
 <div class="card"><div class="sub small" style="margin-bottom:8px"><b>Made-up prices, real engine.</b> Each scenario runs invented BTC prices through the same rules, guard and kill switch the bot uses, with today's risk settings. Nothing is saved and no order is placed.</div>
 <div class="btns" id="demoBtns"></div>
 <div id="demoOut" hidden><h3 id="demoTitle"></h3><div class="sub small" id="demoBlurb"></div>
 <div class="row" id="demoTiles"></div>
-<div class="chart" id="chartDemo"></div><div class="legend" id="legDemo"></div>
-<div class="chart" id="chartDemoPos" style="margin-top:10px"></div><div class="legend" id="legDemoPos"></div>
-<h3>What the bot did</h3><div class="log" id="demoEvents" style="max-height:none"></div><div class="more"><button id="moreDemo" hidden></button></div></div></div>
+<div class="cols"><div><div class="chart" id="chartDemo"></div><div class="legend" id="legDemo"></div>
+<div class="chart" id="chartDemoPos" style="margin-top:10px"></div><div class="legend" id="legDemoPos"></div></div><div>
+<h3>What the bot did</h3><div class="log" id="demoEvents" style="max-height:none"></div><div class="more"><button id="moreDemo" hidden></button></div></div></div></div></div>
 
-<h2 id="controlsH">Controls</h2>
+<div class="cols even"><div><h2 id="controlsH">Controls</h2>
 <div class="card">
 <div class="ctl">
   <div><button id="pause">Pause new trades</button><span class="sub small">Holds the current position and places no new trades. The kill switch still works.</span></div>
@@ -105,10 +106,9 @@ details summary{cursor:pointer;font-weight:600}details[open] summary{margin-bott
 <div id="riskNow"></div>
 <div class="btns" style="margin-top:8px"><label for="riskIn">New risk target (%)</label><input id="riskIn" type="number" min="0" max="90" step="1" inputmode="numeric"><button id="riskSet">Set</button><button id="riskClear">Use server default</button></div>
 <div class="sub small" style="margin-top:6px">Takes effect at the next daily check. Doubling it roughly doubles both gains and losses. The leverage cap and kill switch level are server settings.</div>
-</div>
-
+</div></div><div>
 <h2 id="golive">Go-live checklist</h2>
-<div class="card"><div id="check"></div><div class="sub small" style="margin-top:6px">Real orders need every row. The last four are settings on the server, changed in Railway, never from this page.</div></div>
+<div class="card"><div id="check"></div><div class="sub small" style="margin-top:6px">Real orders need every row. The last four are settings on the server, changed in Railway, never from this page.</div></div></div></div>
 
 <h2 id="healthH">Health</h2>
 <div class="row" id="healthTiles"></div>
