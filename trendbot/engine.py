@@ -62,7 +62,8 @@ def step(st: State, cfg: Settings, closes: list[float], bar: dict, funding: floa
     traded = 0.0
     if target is not None and not (hold and not st.halted):       # paused: hold the position, but a halt still flattens
         band = cfg.rebalance_band * max(1.0, cfg.max_leverage)
-        if abs(target - st.weight) > band or (target == 0 and st.weight > 0):
+        too_small = abs(target - st.weight) * st.equity < cfg.min_order_usd and target != 0
+        if (abs(target - st.weight) > band or (target == 0 and st.weight > 0)) and not too_small:
             traded = target - st.weight
             fee = abs(traded) * cfg.fee_rate * st.equity
             st.equity -= fee

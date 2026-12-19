@@ -127,7 +127,8 @@ def _loop() -> None:
 
 @app.on_event("startup")
 def _start() -> None:
-    log("Service started")
+    data.use(cfg.price_source)
+    log("Service started" + (" · prices from Polymarket Perps public data" if cfg.price_source == "polymarket" else ""))
     threading.Thread(target=_loop, daemon=True).start()
 
 
@@ -138,8 +139,29 @@ def _settings_view(c: Settings) -> dict:
             "max_leverage": c.max_leverage, "fee_rate": c.fee_rate, "rebalance_band": c.rebalance_band,
             "max_drawdown_halt": c.max_drawdown_halt, "symbol": c.symbol, "broker": c.broker,
             "start_equity": c.start_equity, "guard_loss": c.guard_loss, "guard_keep": c.guard_keep,
+            "price_source": c.price_source, "maintenance_margin": c.maintenance_margin, "min_order_usd": c.min_order_usd,
             "hard_max_risk_target": HARD_MAX_RISK_TARGET,
             "hard_max_leverage": HARD_MAX_LEVERAGE}
+
+
+_venue_cache: dict = {"t": 0.0, "v": None}
+
+
+def _venue() -> dict | None:
+    """Live market numbers and contract terms from the venue's public data, cached for a minute. Display only."""
+    if cfg.price_source != "polymarket":
+        return None
+    if time.time() - _venue_cache["t"] > 60:
+        try:
+            from . import polymarket
+            v = polymarket.venue()
+            v["matches"] = {"fee": abs(cfg.fee_rate - v["taker_fee"]) < 1e-9,
+                            "maintenance_margin": abs(cfg.maintenance_margin - v["maintenance_margin"]) < 1e-9,
+                            "min_order": abs(cfg.min_order_usd - v["min_order_usd"]) < 1e-9}
+            _venue_cache.update(t=time.time(), v=v)
+        except Exception as e:
+            _venue_cache.update(t=time.time(), v={"error": repr(e)[:200]})
+    return _venue_cache["v"]
 
 
 @app.get("/healthz")
@@ -276,7 +298,7 @@ def overview() -> dict:
                      "btc_held": cfg.start_equity * float(r["close"]) / c0 if c0 else None,
                      "note": r.get("note", "")} for r in hist],
         "reference": [{**r, "btc_held": cfg.start_equity * r["close"] / r0 if r0 else None} for r in ref],
-        "tracking": t, "checklist": checklist,
+        "tracking": t, "checklist": checklist, "venue": _venue(),
         "alerts_on": bool(cfg.telegram_token and cfg.telegram_chat_id), "activity": activity[-60:][::-1],
     }
 

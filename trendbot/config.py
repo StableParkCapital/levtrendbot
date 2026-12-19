@@ -11,7 +11,7 @@ HARD_MAX_RISK_TARGET = 0.90
 # A Railway variable of the same name always wins. Secrets and the live-trading locks are never read from the file.
 SETTINGS_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "settings.env")
 FILE_KEYS = {"INSTRUMENT", "RISK_TARGET", "MAX_LEVERAGE", "MAX_DRAWDOWN_HALT", "REBALANCE_BAND", "GUARD_LOSS",
-             "GUARD_KEEP", "FEE_RATE", "START_EQUITY", "MAINTENANCE_MARGIN", "SYMBOL"}
+             "GUARD_KEEP", "FEE_RATE", "START_EQUITY", "MAINTENANCE_MARGIN", "SYMBOL", "PRICE_SOURCE", "MIN_ORDER_USD"}
 
 
 def file_settings(path: str | None = None) -> dict[str, str]:
@@ -61,6 +61,8 @@ class Settings:
     guard_keep: float = 0.5          # share of the position the guard keeps (0.5 = cut to half, 0 = go flat)
     live_enabled: bool = False       # second lock for real orders (LIVE_ENABLED=true)
     dashboard_password: str = ""     # protects the dashboard and its controls
+    price_source: str = "deribit"    # "deribit", or "polymarket" for that venue's public prices and funding (read-only)
+    min_order_usd: float = 0.0       # skip trades smaller than this, as a venue would reject them
 
     @property
     def live_venue(self) -> bool:
@@ -80,6 +82,9 @@ class Settings:
         mode = os.environ.get("MODE", "paper").lower()
         if mode not in ("paper", "live"):
             raise ValueError("MODE must be 'paper' or 'live'")
+        price_source = str(_env("PRICE_SOURCE", "deribit")).lower()
+        if price_source not in ("deribit", "polymarket"):
+            raise ValueError("PRICE_SOURCE must be 'deribit' or 'polymarket'")
         max_lev = min(_f("MAX_LEVERAGE", 1.0), HARD_MAX_LEVERAGE)
         if instrument == "spot":
             max_lev = min(max_lev, 1.0)
@@ -103,4 +108,6 @@ class Settings:
             guard_keep=max(0.0, min(_f("GUARD_KEEP", 0.5), 1.0)),
             live_enabled=os.environ.get("LIVE_ENABLED", "").lower() == "true",
             dashboard_password=os.environ.get("DASHBOARD_PASSWORD", ""),
+            price_source=price_source,
+            min_order_usd=max(0.0, _f("MIN_ORDER_USD", 0.0)),
         )

@@ -59,6 +59,7 @@ details summary{cursor:pointer;font-weight:600}details[open] summary{margin-bott
 
 <h2 id="nowH" style="margin-top:12px">Now</h2>
 <div class="row" id="tiles"></div>
+<div id="venueBox" hidden><h3>Market the paper account is priced on</h3><div class="row" id="venueTiles" style="margin-top:6px"></div><div class="sub small" id="venueNote"></div></div>
 
 <h2 id="signalH">Signal</h2>
 <div class="cols"><div><div class="card"><div class="chart" id="chartPrice"></div><div class="legend" id="legPrice"></div>
@@ -200,6 +201,14 @@ function render(o){
     ['Position',pct(s.weight,1),usd(s.weight*s.equity)+' in BTC'],['BTC price',sig?usd(sig.price,0):'-',sig?'daily close':''],
     ['Signal',sig&&sig.signal!=null?Math.round(sig.signal*3)+' of 3':'-','averages below price'],['From peak',spct(o.drawdown),'stops at -'+pct(cf.max_drawdown_halt)+(cf.guard_loss>0?' · guard -'+pct(cf.guard_loss)+'/day':'')]]);
 
+  // Venue the paper account is priced on (public data only)
+  const v=o.venue;$('venueBox').hidden=!v;
+  if(v&&v.error){$('venueTiles').innerHTML='';$('venueNote').innerHTML='<span class="warn">Venue data is not loading:</span> '+esc(v.error)}
+  else if(v){const ok=k=>v.matches[k]?'<span class="good">matches the simulator</span>':'<span class="warn">simulator uses a different value</span>';
+    tiles('venueTiles',[['Mark price',usd(v.mark_price,1),'index '+usd(v.index_price,1)],['Funding now',pct(v.funding_rate_year,1)+' a year',pct(v.funding_rate_hour,4)+' an hour, paid by longs when positive'],
+      ['Taker fee',pct(v.taker_fee,2),ok('fee')],['Maintenance margin',pct(v.maintenance_margin,1),ok('maintenance_margin')],['Smallest order',usd(v.min_order_usd,0),ok('min_order')]]);
+    $('venueNote').textContent=v.symbol+' on '+v.name+'. Listed '+day(v.listed)+'; older history comes from Deribit. The bot reads these numbers and places no orders there.'}
+
   // Signal
   const P=o.prices||[];
   chart('chartPrice','legPrice',[{label:'BTC',color:'var(--ink)',width:2,pts:P.map(r=>[r.ts+DAY,r.close])},
@@ -282,7 +291,8 @@ function render(o){
     ['Risk dial',pct(cf.risk_target)],['Leverage cap',cf.max_leverage+'x'],['Kill switch level',pct(cf.max_drawdown_halt)+' below peak'],
     ['Intraday guard',cf.guard_loss>0?'down '+pct(cf.guard_loss)+' in a day: '+(cf.guard_keep>0?'cut to '+pct(cf.guard_keep)+' of position':'go flat'):'off'],
     ['Fee per trade',pct(cf.fee_rate,3)],['Minimum change before trading',pct(cf.rebalance_band)+' of account'],
-    ['Starting balance',usd(cf.start_equity)],['Price source',esc(cf.symbol)+' (Deribit)']],'');
+    ['Starting balance',usd(cf.start_equity)],['Price source',cf.price_source==='polymarket'?'BTC-USD, Polymarket Perps public data (Deribit before Aug 2026)':esc(cf.symbol)+' (Deribit)'],
+    ['Maintenance margin',pct(cf.maintenance_margin,1)],['Smallest order',cf.min_order_usd>0?usd(cf.min_order_usd,0):'none']],'');
 }
 
 async function load(){
