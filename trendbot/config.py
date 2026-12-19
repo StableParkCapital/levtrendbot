@@ -11,7 +11,7 @@ HARD_MAX_RISK_TARGET = 0.90
 # A Railway variable of the same name always wins. Secrets and the live-trading locks are never read from the file.
 SETTINGS_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "settings.env")
 FILE_KEYS = {"INSTRUMENT", "RISK_TARGET", "MAX_LEVERAGE", "MAX_DRAWDOWN_HALT", "REBALANCE_BAND", "GUARD_LOSS",
-             "GUARD_KEEP", "FEE_RATE", "START_EQUITY", "MAINTENANCE_MARGIN", "SYMBOL", "PRICE_SOURCE", "MIN_ORDER_USD"}
+             "GUARD_KEEP", "FEE_RATE", "START_EQUITY", "MAINTENANCE_MARGIN", "SYMBOL", "PRICE_SOURCE", "MIN_ORDER_USD", "SLIPPAGE"}
 
 
 def file_settings(path: str | None = None) -> dict[str, str]:
@@ -63,6 +63,11 @@ class Settings:
     dashboard_password: str = ""     # protects the dashboard and its controls
     price_source: str = "deribit"    # "deribit", or "polymarket" for that venue's public prices and funding (read-only)
     min_order_usd: float = 0.0       # skip trades smaller than this, as a venue would reject them
+    slippage: float = 0.0            # paper fills are this much worse than the daily close (0.0005 = 0.05%)
+    heartbeat: bool = True           # one phone message after every daily check, even with no trade
+    sharpe_token: str = ""           # lets the SHARPE hub read /api/summary and nothing else (24+ characters)
+    account_label: str = "levtrend-paper"
+    public_url: str = ""
 
     @property
     def live_venue(self) -> bool:
@@ -110,4 +115,9 @@ class Settings:
             dashboard_password=os.environ.get("DASHBOARD_PASSWORD", ""),
             price_source=price_source,
             min_order_usd=max(0.0, _f("MIN_ORDER_USD", 0.0)),
+            slippage=max(0.0, min(_f("SLIPPAGE", 0.0), 0.02)),
+            heartbeat=os.environ.get("HEARTBEAT", "on").lower() not in ("off", "false", "0"),
+            sharpe_token=os.environ.get("SHARPE_TOKEN", "").strip(),
+            account_label=os.environ.get("ACCOUNT_LABEL", "levtrend-paper").strip() or "levtrend-paper",
+            public_url=os.environ.get("PUBLIC_URL", "").strip(),
         )
