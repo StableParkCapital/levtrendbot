@@ -73,13 +73,43 @@ def _send(text: str) -> bool:
         return False                              # an alert failure must never stop the engine
 
 
+def _money() -> str:
+    """Whose money is on the line, for every message and label."""
+    if cfg.real_money:
+        return "REAL"
+    return "Kalshi demo" if cfg.live_ok else "paper"
+
+
+def _base(st) -> float:
+    """The balance profit and loss is measured from: the first balance read from a live account, else the setting."""
+    return st.base_equity if (cfg.live_ok and st.base_equity > 0) else cfg.start_equity
+
+
+_exchange_cache: dict = {"t": 0.0, "v": None}
+
+
+def _exchange(force: bool = False) -> dict | None:
+    """Read-only connection check against the exchange (Kalshi), cached for a minute. Never places an order."""
+    if cfg.broker != "kalshi":
+        return None
+    if force or time.time() - _exchange_cache["t"] > 60:
+        try:
+            from .kalshi import KalshiBroker
+            v = KalshiBroker(cfg).status()
+        except Exception as e:
+            v = {"venue": "Kalshi perps", "ok": False, "keys_set": False, "problems": [str(e)[:300]]}
+        v["orders_allowed"] = cfg.live_ok
+        _exchange_cache.update(t=time.time(), v=v)
+    return _exchange_cache["v"]
+
+
 def _sig_text(signal) -> str:
     return "n/a" if signal is None else f"{round(signal * 3)} of 3 averages"
 
 
 def notify(row: dict, st) -> None:
     day = datetime.fromtimestamp((row["ts"] + data.DAY_MS) / 1000, tz=timezone.utc).strftime("%b %d")
-    money = "REAL" if cfg.live_ok else "paper"
+    money = _money()
     text = (f"BTC trend bot ({money}) {day}: {row['event']}\n"
             f"BTC {row['close']:,.0f} | signal {_sig_text(row['signal'])} | position {row['weight']:.0%} of account\n"
             f"Balance ${st.equity:,.2f}")
@@ -90,7 +120,7 @@ def notify(row: dict, st) -> None:
 def heartbeat_text(row: dict, st, prev_equity: float | None, sig: dict | None, paused: bool = False) -> str:
     """The daily 'still alive' message for a day with no trade: where things stand and what would change it."""
     day = datetime.fromtimestamp((row["ts"] + data.DAY_MS) / 1000, tz=timezone.utc).strftime("%b %d")
-    money = "REAL" if cfg.live_ok else "paper"
+    money = _money()
     change = "" if prev_equity is None else f" ({st.equity - prev_equity:+,.2f} today)"
     lines = [f"BTC trend bot ({money}) {day}: daily check, no trade" + (" (paused)" if paused else ""),
              f"BTC {row['close']:,.0f} | signal {_sig_text(row['signal'])} | position {row['weight']:.0%} of account",
@@ -167,6 +197,9 @@ def _loop() -> None:
 @app.on_event("startup")
 def _start() -> None:
     data.use(cfg.price_source)
+    moved = store.ensure_account()
+    if moved:
+        log(f"New account ({cfg.account_tag}): earlier records archived to {os.path.basename(moved)}")
     log("Service started" + (" · prices from Polymarket Perps public data" if cfg.price_source == "polymarket" else ""))
     threading.Thread(target=_loop, daemon=True).start()
 
@@ -215,7 +248,7 @@ def status() -> dict:
     eff, _ = controls.effective(cfg)
     dd = st.equity / st.peak_equity - 1 if st.peak_equity else 0.0
     return {"strategy": "btc-trend", "settings": _settings_view(eff), "state": asdict(st),
-            "drawdown": round(dd, 4), "pnl": round(st.equity - cfg.start_equity, 2), "health": health}
+            "drawdown": round(dd, 4), "pnl": round(st.equity - _base(st), 2), "health": health}
 
 
 def _signal_view(eff: Settings) -> dict | None:
@@ -312,30 +345,37 @@ def overview() -> dict:
     ref = _reference(eff)
     c0 = float(hist[0]["close"]) if hist else 0.0
     r0 = ref[0]["close"] if ref else 0.0
+    ex = _exchange()
+    base = _base(st)
     checklist = [
         {"item": "Paper run of at least 30 days", "ok": days >= 30, "detail": f"{days:.0f} day(s) so far"},
         {"item": "Rules vs bot check is clean", "ok": shadow.get("ok") is True, "detail": f"{shadow.get('bars_compared', 0)} day(s) compared"},
         {"item": "No errors on the last check", "ok": health["last_run"] is not None and not health["last_error"], "detail": health["last_error"] or ""},
         {"item": "Phone alerts on", "ok": bool(cfg.telegram_token and cfg.telegram_chat_id), "detail": ""},
         {"item": "Dashboard password set", "ok": bool(cfg.dashboard_password), "detail": "", "live": True},
-        {"item": "Exchange module installed", "ok": cfg.live_venue, "detail": "none in this build", "live": True},
+        {"item": "Exchange selected (BROKER=kalshi)", "ok": cfg.live_venue, "detail": cfg.broker, "live": True},
+        {"item": "Exchange keys set and connection check passes", "ok": bool(ex and ex.get("ok")),
+         "detail": "; ".join((ex or {}).get("problems", []))[:200] if ex else "", "live": True},
         {"item": "Live mode requested (MODE=live)", "ok": cfg.mode == "live", "detail": "", "live": True},
         {"item": "Live lock opened (LIVE_ENABLED=true)", "ok": cfg.live_enabled, "detail": "", "live": True},
+        {"item": "Real-money exchange (KALSHI_ENV=prod)", "ok": cfg.account_tag == "kalshi-prod",
+         "detail": "demo exchange, test money" if cfg.account_tag == "kalshi-demo" else "", "live": True},
     ]
     return {
-        "money": "live" if cfg.live_ok else "paper",
-        "state": asdict(st), "pnl": round(st.equity - cfg.start_equity, 2),
+        "money": "live" if cfg.real_money else ("demo" if cfg.live_ok else "paper"),
+        "account": cfg.account_tag, "exchange": ex, "base_equity": base,
+        "state": asdict(st), "pnl": round(st.equity - base, 2),
         "drawdown": round(st.equity / st.peak_equity - 1 if st.peak_equity else 0.0, 4),
         "settings": _settings_view(eff), "base_risk_target": cfg.risk_target, "controls": ctl,
         "controls_enabled": bool(cfg.dashboard_password),
         "signal": sig, "next_check": next_close, "health": health,
         "plan": _plan(eff, sig, st.equity), "prices": _price_series(),
-        "performance": _perf(daily, cfg.start_equity), "reference_performance": _perf(ref, cfg.start_equity),
+        "performance": _perf(daily, base), "reference_performance": _perf(ref, cfg.start_equity),
         "history": [{"ts": int(r["ts"]), "equity": float(r["equity"]), "weight": float(r["weight"]),
                      "close": float(r["close"]), "event": r["event"], "traded": float(r["traded"] or 0),
                      "signal": float(r["signal"]) if r.get("signal") not in (None, "") else None,
                      "target": float(r["target"]) if r.get("target") not in (None, "") else None,
-                     "btc_held": cfg.start_equity * float(r["close"]) / c0 if c0 else None,
+                     "btc_held": base * float(r["close"]) / c0 if c0 else None,
                      "note": r.get("note", "")} for r in hist],
         "reference": [{**r, "btc_held": cfg.start_equity * r["close"] / r0 if r0 else None} for r in ref],
         "tracking": t, "checklist": checklist, "venue": _venue(),
@@ -425,6 +465,12 @@ def replay_view(scenario: str = "uptrend") -> dict:
         raise HTTPException(status_code=404, detail=str(e))
 
 
+@app.get("/api/exchange")
+def exchange_view() -> dict:
+    """Fresh read-only connection check: keys, perps enabled, market, balance, position, contract step. No orders."""
+    return _exchange(force=True) or {"venue": None, "detail": "BROKER is not kalshi; the bot is on its paper simulator."}
+
+
 # ---- SHARPE hub ---------------------------------------------------------------
 
 _summary_hits: list[float] = []
@@ -433,7 +479,7 @@ _summary_hits: list[float] = []
 def _round_trips(hist: list[dict]) -> tuple[int, int, float]:
     """Closed trades (flat to flat), how many made money, and the balance when the open one began."""
     trades = wins = 0
-    base = start = cfg.start_equity
+    base = start = _base(store.load())
     was_in = False
     for r in hist:
         w, eq = float(r["weight"]), float(r["equity"])
@@ -454,6 +500,7 @@ def build_summary() -> dict:
     daily = [r for r in hist if r.get("event") not in ("FLATTEN", "GUARD")]
     trades, wins, open_base = _round_trips(hist)
     in_pos = st.weight > 0
+    base = _base(st)
     open_pnl = st.equity - open_base if in_pos else 0.0
     today = st.equity - float(daily[-2]["equity"]) if len(daily) >= 2 else 0.0
     sig = _signal_view(eff)
@@ -477,17 +524,17 @@ def build_summary() -> dict:
         "rules": (f"Long BTC only while it is above its 50, 100 or 200 day average. Size = signal x {eff.risk_target:.0%} "
                   f"risk dial / volatility, capped at {eff.max_leverage:g}x. Kill switch at -{eff.max_drawdown_halt:.0%}{guard_txt}.")[:199],
         "version": os.environ.get("RAILWAY_GIT_COMMIT_SHA", "")[:7], "started": health["started"], "now": int(time.time()),
-        "mode": "live" if cfg.live_ok else "paper", "liveEnabled": cfg.live_enabled, "paused": bool(ctl.get("paused")),
+        "mode": "live" if cfg.real_money else "paper", "liveEnabled": cfg.live_enabled, "paused": bool(ctl.get("paused")),
         "account": {"label": cfg.account_label, "ok": True, "buyingPower": round(st.equity, 2),
-                    "note": "" if cfg.live_ok else "paper balance, not real money"},
+                    "note": "" if cfg.real_money else ("Kalshi demo exchange, test money" if cfg.live_ok else "paper balance, not real money")},
         "stake": f"{eff.risk_target:.0%} risk dial, {eff.max_leverage:g}x cap",
-        "pnl": {"realized": round(st.equity - cfg.start_equity - open_pnl, 2), "open": round(open_pnl, 2),
+        "pnl": {"realized": round(st.equity - base - open_pnl, 2), "open": round(open_pnl, 2),
                 "trades": trades, "wins": wins, "today": round(today, 2)},
         "positions": pos, "orders": 0, "bids": 0, "exits": 0, "games": [],
         "health": {"ok": not issues and health["last_run"] is not None, "issues": issues, "feedOk": fresh,
                    "lastEvent": (last or {}).get("msg", "")[:240], "lastEventAt": (last or {}).get("t", 0)},
         "dashboard": cfg.public_url,
-        "equity": [{"t": (int(r["ts"]) + data.DAY_MS) // 1000, "v": round(float(r["equity"]) - cfg.start_equity, 2)}
+        "equity": [{"t": (int(r["ts"]) + data.DAY_MS) // 1000, "v": round(float(r["equity"]) - base, 2)}
                    for r in daily[-300:]],
     }
 

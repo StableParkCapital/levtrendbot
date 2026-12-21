@@ -2,8 +2,8 @@
 
 BROKER=paper (default) uses the built-in simulator in engine.step and needs no broker object.
 BROKER=sim runs the live execution path against a simulated exchange with slippage (a dry run).
-To add a real venue, subclass Broker, implement the two methods, and register it in REGISTRY.
-No real venue ships in this repo.
+BROKER=kalshi sends real orders to Kalshi perps (trendbot/kalshi.py): its demo exchange by default, real money
+only with KALSHI_ENV=prod and every live lock open.
 """
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -64,4 +64,7 @@ def get_broker(cfg) -> Broker | None:
         return None
     if cfg.broker == "sim":
         return SimBroker(cash=cfg.start_equity, fee_rate=cfg.fee_rate)
+    if cfg.broker == "kalshi":
+        from .kalshi import KalshiBroker
+        return KalshiBroker(cfg)
     raise ValueError(f"No broker named '{cfg.broker}' is installed.")

@@ -109,11 +109,11 @@ def test_summary_matches_the_contract_and_the_books(monkeypatch, tmp_path, world
     get = lambda: (app._summary_hits.clear(), client.get("/api/summary", headers={"Authorization": "Bearer " + TOKEN}).json())[1]
     s = get()
     assert s["v"] == 1 and s["mode"] == "paper" and s["positions"] == [] and s["games"] == [] and s["orders"] == 0
-    assert s["pnl"] == {"realized": 0.0, "open": 0.0, "trades": 0, "wins": 0, "today": 0.0} and s["account"]["buyingPower"] == 100.0
+    assert s["pnl"] == {"realized": 0.0, "open": 0.0, "trades": 0, "wins": 0, "today": 0.0} and s["account"]["buyingPower"] == app.cfg.start_equity == 125.0
     for i in (300, 310, 330, 360, 400):
         run_once(app.cfg, app.store, now_ms=at(b, i))
     s, st = get(), app.store.load()
-    total = st.equity - 100.0
+    total = st.equity - app.cfg.start_equity
     assert s["pnl"]["realized"] + s["pnl"]["open"] == pytest.approx(total, abs=0.02)   # the two always add up to the books
     assert s["equity"][-1]["v"] == pytest.approx(total, abs=0.01) and len(s["equity"]) <= 300
     assert s["pnl"]["wins"] <= s["pnl"]["trades"] and len(s["rules"]) < 200
