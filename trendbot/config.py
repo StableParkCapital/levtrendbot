@@ -71,8 +71,19 @@ class Settings:
 
     @property
     def live_venue(self) -> bool:
-        """True only when a real exchange module is selected. None ships in this repo."""
+        """True only when a real exchange module is selected (kalshi is the one that ships)."""
         return self.broker not in ("paper", "sim")
+
+    @property
+    def account_tag(self) -> str:
+        """Names the account the saved state belongs to. When it changes, the old records are archived."""
+        if self.broker == "kalshi" and self.live_ok:
+            return "kalshi-" + (os.environ.get("KALSHI_ENV", "demo") or "demo").lower()
+        return f"paper:{self.start_equity:g}"        # with any live lock closed the bot is on its paper simulator
+
+    @property
+    def real_money(self) -> bool:
+        return self.live_ok and self.account_tag == "kalshi-prod"
 
     @property
     def live_ok(self) -> bool:

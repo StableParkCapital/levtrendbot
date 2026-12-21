@@ -109,7 +109,8 @@ details summary{cursor:pointer;font-weight:600}details[open] summary{margin-bott
 <div class="sub small" style="margin-top:6px">Takes effect at the next daily check. Doubling it roughly doubles both gains and losses. The leverage cap and kill switch level are server settings.</div>
 </div></div><div>
 <h2 id="golive">Go-live checklist</h2>
-<div class="card"><div id="check"></div><div class="sub small" style="margin-top:6px">Real orders need every row. The last four are settings on the server, changed in Railway, never from this page.</div></div></div></div>
+<div class="card" id="exBox" hidden style="margin-bottom:12px"><h3 style="margin-top:0">Exchange connection: <span id="exHead"></span></h3><div class="row" id="exTiles" style="margin-top:6px"></div><div class="sub small" id="exNote"></div><div class="btns" style="margin-top:8px"><button id="exBtn">Check the connection now</button></div></div>
+<div class="card"><div id="check"></div><div class="sub small" style="margin-top:6px">Real orders need every row. The live rows are settings on the server, changed in Railway, never from this page. With KALSHI_ENV left on demo, the bot trades Kalshi's demo exchange with test money.</div></div></div></div>
 
 <h2 id="healthH">Health</h2>
 <div class="row" id="healthTiles"></div>
@@ -180,8 +181,8 @@ function chart(id,legId,series,label,fmt,xf){xf=xf||day;
 }
 
 function render(o){
-  O=o;const s=o.state,cf=o.settings,c=o.controls,sig=o.signal,real=o.money==='live',pf=o.performance,rp=o.reference_performance;
-  $('head').innerHTML=(real?'<b class="bad">Real money</b>':'Paper trading')+' · next daily check in '+esc(until(o.next_check))+' ('+esc(tm(o.next_check))+')';
+  O=o;const s=o.state,cf=o.settings,c=o.controls,sig=o.signal,real=o.money==='live',demo=o.money==='demo',pf=o.performance,rp=o.reference_performance;
+  $('head').innerHTML=(real?'<b class="bad">Real money on Kalshi</b>':demo?'<b class="warn">Kalshi demo exchange (test money)</b>':'Paper trading')+' · next daily check in '+esc(until(o.next_check))+' ('+esc(tm(o.next_check))+')';
 
   // One sentence on what it is doing, one on what would change that.
   let cls='',b='',why='';
@@ -197,7 +198,7 @@ function render(o){
   else{cls='in';b='<b class="good">In the market.</b> BTC is above '+Math.round(sig.signal*3)+' of 3 averages. Holding '+pct(s.weight,1)+' of the account in BTC.'}
   $('banner').className=cls;$('banner').innerHTML=b+(why?'<p class="sub">'+why+'</p>':'');
 
-  tiles('tiles',[['Balance',usd(s.equity),real?'real money':'paper money'],['Profit',col(o.pnl,sgn(o.pnl)),'since start'],
+  tiles('tiles',[['Balance',usd(s.equity),real?'real money':demo?'Kalshi demo money':'paper money'],['Profit',col(o.pnl,sgn(o.pnl)),'since start'],
     ['Position',pct(s.weight,1),usd(s.weight*s.equity)+' in BTC'],['BTC price',sig?usd(sig.price,0):'-',sig?'daily close':''],
     ['Signal',sig&&sig.signal!=null?Math.round(sig.signal*3)+' of 3':'-','averages below price'],['From peak',spct(o.drawdown),'stops at -'+pct(cf.max_drawdown_halt)+(cf.guard_loss>0?' · guard -'+pct(cf.guard_loss)+'/day':'')]]);
 
@@ -208,6 +209,8 @@ function render(o){
     tiles('venueTiles',[['Mark price',usd(v.mark_price,1),'index '+usd(v.index_price,1)],['Funding now',pct(v.funding_rate_year,1)+' a year',pct(v.funding_rate_hour,4)+' an hour, paid by longs when positive'],
       ['Taker fee',pct(v.taker_fee,2),ok('fee')],['Maintenance margin',pct(v.maintenance_margin,1),ok('maintenance_margin')],['Smallest order',usd(v.min_order_usd,0),ok('min_order')]]);
     $('venueNote').textContent=v.symbol+' on '+v.name+'. Listed '+day(v.listed)+'; older history comes from Deribit. The bot reads these numbers and places no orders there.'}
+
+  renderEx(o.exchange);
 
   // Signal
   const P=o.prices||[];
@@ -287,7 +290,7 @@ function render(o){
   if(!o.alerts_on)$('testAlert').disabled=true;
   $('log').innerHTML=o.activity.length?o.activity.map(a=>'<div><span class="sub">'+esc(tm(a.t))+'</span> '+esc(a.msg)+'</div>').join(''):'<div class="sub">Nothing yet</div>';
 
-  table('cfg',[['Setting'],['Value',1]],[['Money',real?'<b class="bad">real</b>':'paper'],['Instrument',esc(cf.instrument)],['Order module',esc(cf.broker)],
+  table('cfg',[['Setting'],['Value',1]],[['Money',real?'<b class="bad">real (Kalshi)</b>':demo?'Kalshi demo (test money)':'paper'],['Instrument',esc(cf.instrument)],['Order module',esc(cf.broker)],
     ['Risk dial',pct(cf.risk_target)],['Leverage cap',cf.max_leverage+'x'],['Kill switch level',pct(cf.max_drawdown_halt)+' below peak'],
     ['Intraday guard',cf.guard_loss>0?'down '+pct(cf.guard_loss)+' in a day: '+(cf.guard_keep>0?'cut to '+pct(cf.guard_keep)+' of position':'go flat'):'off'],
     ['Fee per trade',pct(cf.fee_rate,3)],['Assumed slippage per trade',pct(cf.slippage,3)],['Minimum change before trading',pct(cf.rebalance_band)+' of account'],
@@ -330,6 +333,21 @@ $('selftest').addEventListener('click',async()=>{const b=$('selftest');b.disable
       (k.ok?'Pass':'Fail')+'</span></td></tr>').join('')+'</table>'}
   catch(e){$('testOut').innerHTML='<span class="bad">Failed: '+esc(e.message)+'</span>'}
   b.disabled=false});
+// Exchange connection (read-only check)
+function renderEx(x){$('exBox').hidden=!x;if(!x)return;
+  $('exHead').innerHTML=(x.ok?'<span class="good">ready</span>':'<span class="warn">not ready</span>')+' <span class="sub small">'+esc(x.venue||'')+', '+(x.env==='prod'?'real-money exchange':'demo exchange')+(x.orders_allowed?', orders allowed':', orders locked')+'</span>';
+  const m=x.market||{},t=[['Keys',x.keys_set?'<span class="good">Set</span>':'<span class="warn">Not set</span>','read from Railway variables']];
+  if(x.margin_enabled!==undefined)t.push(['Perps on this account',x.margin_enabled?'<span class="good">Enabled</span>':'<span class="bad">Not enabled</span>','']);
+  if(x.equity!==undefined)t.push(['Exchange balance',usd(x.equity),'position '+usd(x.position_usd||0)+(x.leverage?' ('+(x.leverage*100).toFixed(0)+'% of account)':'')]);
+  if(m.ticker)t.push(['Market',esc(m.ticker),'bid '+usd(m.bid)+' · ask '+usd(m.ask)],['Smallest order',usd(x.step_usd||0),'one contract step']);
+  if(x.liquidation_price)t.push(['Liquidation price',usd(x.liquidation_price),'exchange estimate, per contract']);
+  t.push(['Order limits',usd(x.max_order_usd,0)+' per buy',usd(x.max_position_usd,0)+' largest position']);
+  tiles('exTiles',t);
+  $('exNote').innerHTML=(x.problems||[]).length?'<span class="warn">'+x.problems.map(esc).join('<br>')+'</span>':'This check only reads. It never places an order.'}
+$('exBtn').addEventListener('click',async()=>{const b=$('exBtn');b.disabled=true;b.textContent='Checking...';
+  try{const r=await fetch('/api/exchange',{cache:'no-store'});renderEx(await r.json())}catch(e){$('exNote').textContent='Check failed: '+e.message}
+  b.disabled=false;b.textContent='Check the connection now'});
+
 // Demo replay
 const DEMOS=[['uptrend','Steady uptrend'],['shock','One-day drop'],['collapse','Trend breaks'],['gap','Worst case']];let D=null,allDemo=false;
 $('demoBtns').innerHTML=DEMOS.map(d=>'<button data-s="'+d[0]+'">'+d[1]+'</button>').join('');

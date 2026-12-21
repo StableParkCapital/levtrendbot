@@ -112,16 +112,36 @@ and the dashboard shows whether they still match.
   the summary and nothing else; the dashboard password is not accepted there. `PUBLIC_URL` adds the dashboard link
   and `ACCOUNT_LABEL` names the account card (default `levtrend-paper`).
 
-## Going live
+## Going live on Kalshi perps
 
-Real orders need all of these, and the dashboard's go-live checklist shows each one:
+The order layer is `trendbot/kalshi.py`, behind the same `Broker` interface as the simulator. It is tested against a
+stand-in exchange (`tests/test_kalshi.py`); it has not yet been run against Kalshi itself, so the first run must be
+on the demo exchange.
 
-1. An exchange module installed and selected with `BROKER`. None ships in this repo.
-2. `MODE=live`
-3. `LIVE_ENABLED=true`
-4. `DASHBOARD_PASSWORD` set
+1. **Paper first.** `BROKER=paper` (default). Nothing reaches any exchange.
+2. **Demo exchange.** In Railway set `KALSHI_API_KEY_ID` and `KALSHI_PRIVATE_KEY` (demo keys), `BROKER=kalshi`,
+   leave `KALSHI_ENV` unset (demo). The dashboard's "Exchange connection" panel now reads the account: keys, perps
+   enabled, market, balance, smallest order. It only reads. Then set `MODE=live` and `LIVE_ENABLED=true` to let the
+   bot trade demo money. Use Controls to test: the Demo replay cannot reach the exchange, but "Go flat" and the daily
+   check can.
+3. **Real money.** Swap in production keys and set `KALSHI_ENV=prod`. Every lock must be open: `MODE=live`,
+   `LIVE_ENABLED=true`, `BROKER=kalshi`, a dashboard password, and the connection check passing.
 
-If any is missing the bot keeps paper trading and says so on the dashboard. It never fails into live mode.
+What protects the account: one immediate-or-cancel limit order per decision, priced within `MAX_ORDER_SLIPPAGE` of the
+quote; `MAX_ORDER_USD` per buy and `MAX_POSITION_USD` overall (they only ever shrink an order, and never limit a sell);
+the leverage cap re-checked against the exchange balance; reduce-only sells no larger than the position, so the bot
+cannot go short; refusal when the market is closed, halted, one-sided or wide; refusal when one contract step is more
+than a quarter of the account; refusal when the account holds any other position (give the bot its own account or
+subaccount). A timeout or server error raises instead of retrying: the next check reads the real position first.
+Every order and reply is written to `orders.jsonl` in the data folder.
+
+When the account changes (paper to demo, demo to real, or a new paper starting balance before any trade), the old
+state, history and tracking files are moved to an `archive-...` folder in the data folder and the bot starts clean,
+so one account's results never mix with another's. Profit on a live account is measured from the first balance the
+bot reads, so a later deposit shows up as profit.
+
+The paper simulator's fee, maintenance margin and smallest order in `settings.env` are assumptions about Kalshi's BTC
+perp until the connection panel shows the real ones.
 
 ## Order layer
 
